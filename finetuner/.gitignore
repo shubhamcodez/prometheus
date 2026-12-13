@@ -1,0 +1,32 @@
+.venv/
+.venv-bench/
+.venv-train/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.spec.bak
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+*.log
+.env
+target/
+scripts/rust-infer/target/
+
+# Local weights / run artifacts (project-root data_dir)
+/models/
+/runs/
+/cache/
+/_curve_preview/
+
+# Personal trading analysis harness (not part of public finetuner)
+/harness/
+
+# Downloaded finance/trading corpora (large)
+/datasets/
+/evals/
+/benchmarks/

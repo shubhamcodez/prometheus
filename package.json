@@ -1,11 +1,14 @@
 {
   "name": "prometheus",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
   "scripts": {
     "dev": "npm run dev --prefix frontend",
     "build": "npm run build --prefix frontend",
-    "backend": "cd backend && poetry run uvicorn main:app --reload --host 127.0.0.1 --port 8000",
+    "build:cpp": "cmake --preset win-arm64-clang -S backend_cpp && cmake --build backend_cpp/build/win-arm64-clang",
+    "test:cpp": "ctest --test-dir backend_cpp/build/win-arm64-clang --output-on-failure",
+    "backend": "backend_cpp/build/win-arm64-clang/prometheus-server.exe",
+    "backend:py": "cd backend && poetry run uvicorn main:app --reload --host 127.0.0.1 --port 8000",
     "dev:all": "concurrently -n backend,web -c blue,green \"npm run backend\" \"npm run dev\"",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

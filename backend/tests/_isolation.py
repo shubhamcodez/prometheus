@@ -57,6 +57,12 @@ def reset_process_test_state(*, cwd: Optional[str] = None) -> None:
         _invalidate_config_cache()
     except Exception:
         pass
+    try:
+        from ontology import reset_ontology_for_tests
+
+        reset_ontology_for_tests()
+    except Exception:
+        pass
     # Workspace watch stamps are process-global; a prior suite's baseline must
     # not swallow the first change event of the next TemporaryDirectory path.
     try:

@@ -1,0 +1,181 @@
+"""Prometheus Unified Ontology Layer (ADR-0001).
+
+Public facade over the SQLite WAL bi-temporal entity/claim store, formal
+action/effect lattice, W3C PROV-O cross-store lineage, structural workspace
+blast-radius graph, typed Skill-DAG validator, and competency curriculum.
+"""
+from __future__ import annotations
+
+from ontology.actions import (
+    BUILTIN_ACTIONS,
+    EFFECT_RANK,
+    READ_EFFECT_CLASSES,
+    action_id_for_google_op,
+    audit_surface_registry_consistency,
+    authorize_action,
+    classify_mcp_tool_heuristic,
+    clear_dynamic_actions_for_tests,
+    derive_unattended_blocked_kinds,
+    derive_write_kinds,
+    effect_join,
+    effect_leq,
+    effect_meet,
+    get_action_spec,
+    is_read_effect,
+    register_mcp_tool_action,
+    requires_effect_ledger,
+    resolve_mcp_action,
+)
+from ontology.competency import (
+    CURRICULUM_SKILLS,
+    DEFAULT_PREREQUISITE_EDGES,
+    recommend_next_skills,
+    verify_assessment_disjointness,
+)
+from ontology.memory_graph import (
+    OWNER_SELF_ID,
+    USER_FUNCTIONAL_SLOTS,
+    expand_entity_neighbors,
+    extract_claims_from_text,
+    functional_fact_key_for,
+    has_extractable_claims,
+    sync_custom_agent_commitments,
+    sync_fact_to_ontology,
+)
+from ontology.provenance import (
+    artifact_uri,
+    cascade_retract_source,
+    chat_uri,
+    chunk_uri,
+    dream_uri,
+    fact_uri,
+    learning_uri,
+    owner_uri,
+    record_derivation,
+    record_dream_provenance,
+    record_learning_provenance,
+    record_spill_provenance,
+    record_writeback_provenance,
+)
+from ontology.schema import (
+    ActionSpec,
+    CompetencyEdge,
+    EntityKind,
+    EntityNode,
+    FactClaim,
+    PredicateSpec,
+    ProvenanceEdge,
+    ProvRelation,
+    Reversibility,
+    SkillContract,
+    TrustTier,
+    WorkspaceEdge,
+    WorkspaceRelation,
+)
+from ontology.skills_dag import (
+    BUILTIN_SKILL_CONTRACTS,
+    check_plan_preconditions,
+    get_skill_contract,
+    should_preserve_coding_step,
+    skill_contract_from_meta,
+    validate_and_repair_plan_dag,
+)
+from ontology.store import (
+    ONTOLOGY_SCHEMA_VERSION,
+    OntologyStore,
+    canonical_entity_id,
+    default_ontology_db_path,
+    get_ontology_store,
+    normalize_slug,
+    normalize_value,
+    reset_ontology_for_tests as _reset_stores,
+)
+from ontology.workspace_graph import (
+    build_workspace_graph,
+    clear_workspace_graph_cache_for_tests,
+    impact_subgraph,
+    scoped_decisions_for_files,
+)
+
+
+def reset_ontology_for_tests() -> None:
+    """Clear all in-process ontology caches and dynamic action registrations."""
+    _reset_stores()
+    clear_dynamic_actions_for_tests()
+    clear_workspace_graph_cache_for_tests()
+
+
+__all__ = [
+    "ActionSpec",
+    "BUILTIN_ACTIONS",
+    "BUILTIN_SKILL_CONTRACTS",
+    "CURRICULUM_SKILLS",
+    "CompetencyEdge",
+    "DEFAULT_PREREQUISITE_EDGES",
+    "EFFECT_RANK",
+    "EntityKind",
+    "EntityNode",
+    "FactClaim",
+    "ONTOLOGY_SCHEMA_VERSION",
+    "OWNER_SELF_ID",
+    "OntologyStore",
+    "PredicateSpec",
+    "ProvRelation",
+    "ProvenanceEdge",
+    "READ_EFFECT_CLASSES",
+    "Reversibility",
+    "SkillContract",
+    "TrustTier",
+    "USER_FUNCTIONAL_SLOTS",
+    "WorkspaceEdge",
+    "WorkspaceRelation",
+    "action_id_for_google_op",
+    "artifact_uri",
+    "audit_surface_registry_consistency",
+    "authorize_action",
+    "build_workspace_graph",
+    "canonical_entity_id",
+    "cascade_retract_source",
+    "chat_uri",
+    "check_plan_preconditions",
+    "chunk_uri",
+    "classify_mcp_tool_heuristic",
+    "default_ontology_db_path",
+    "derive_unattended_blocked_kinds",
+    "derive_write_kinds",
+    "dream_uri",
+    "effect_join",
+    "effect_leq",
+    "effect_meet",
+    "expand_entity_neighbors",
+    "extract_claims_from_text",
+    "fact_uri",
+    "functional_fact_key_for",
+    "get_action_spec",
+    "get_ontology_store",
+    "get_skill_contract",
+    "has_extractable_claims",
+    "impact_subgraph",
+    "is_read_effect",
+    "learning_uri",
+    "normalize_slug",
+    "normalize_value",
+    "owner_uri",
+    "recommend_next_skills",
+    "record_derivation",
+    "record_dream_provenance",
+    "record_learning_provenance",
+    "record_spill_provenance",
+    "record_writeback_provenance",
+    "register_mcp_tool_action",
+    "requires_effect_ledger",
+    "reset_ontology_for_tests",
+    "resolve_mcp_action",
+    "scoped_decisions_for_files",
+    "should_preserve_coding_step",
+    "skill_contract_from_meta",
+    "sync_custom_agent_commitments",
+    "sync_fact_to_ontology",
+    "validate_and_repair_plan_dag",
+    "verify_assessment_disjointness",
+]

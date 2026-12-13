@@ -1083,6 +1083,11 @@ export async function getMemoryMap() {
   return request('/memory/map')
 }
 
+export async function getMemoryOntology(includeSuperseded = true) {
+  const q = new URLSearchParams({ include_superseded: includeSuperseded ? 'true' : 'false' })
+  return request(`/memory/ontology?${q}`)
+}
+
 export async function listCanvases(chatId = '', limit = 40) {
   const q = new URLSearchParams()
   if (chatId) q.set('chat_id', chatId)

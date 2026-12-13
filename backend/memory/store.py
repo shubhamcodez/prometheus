@@ -1149,6 +1149,15 @@ class MemoryStore:
         fact_tomb = bool(tombstone and source_type == "fact")
         if fact_tomb:
             record_fact_tombstone(chunk_id=chunk_id, text=text, key=key)
+        if source_type == "fact":
+            try:
+                from ontology.memory_graph import ontology_store_for_memory
+
+                ont = ontology_store_for_memory(self)
+                if ont is not None:
+                    ont.retract_claims_for_chunk(chunk_id, tombstone=fact_tomb)
+            except Exception:
+                pass
         # Always flush so a restart cannot resurrect a deleted row from items.jsonl.
         self.persist()
         tomb_rec = None
@@ -1547,6 +1556,19 @@ class MemoryStore:
             for drop_id in drop_ids:
                 self.delete(drop_id)
         self.persist()
+        try:
+            from ontology.memory_graph import sync_fact_to_ontology
+
+            sync_fact_to_ontology(
+                text=body,
+                key=key,
+                chunk_id=cid,
+                source=source,
+                confidence=confidence,
+                memory_store=self,
+            )
+        except Exception:
+            pass
         return self._fact_view(stored)
 
     def _fact_view(self, chunk: Chunk) -> dict[str, Any]:

@@ -49,6 +49,13 @@ def private_progress(
             }
         )
 
+    try:
+        from ontology.competency import recommend_next_skills as _rec_skills
+
+        recommended_next = _rec_skills(owner_id, store=store, limit=5)
+    except Exception:
+        recommended_next = []
+
     return {
         "ok": True,
         "owner_id": owner_id,
@@ -56,12 +63,25 @@ def private_progress(
         "mastery_passed": passed,
         "formative_samples": len(formative),
         "skills": cards,
+        "recommended_next": recommended_next,
         "claims_allowed": False,  # public improvement claims require pilot eligibility
         "note": (
             "Private observational progress only. No causal or public skill-improvement "
             "claim without Gate G5 / pilot eligibility."
         ),
     }
+
+
+def recommend_next_skills(
+    owner_id: str,
+    *,
+    store: Optional[LearningStore] = None,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Recommend curriculum skills whose prerequisites have verified mastery evidence."""
+    from ontology.competency import recommend_next_skills as _rec_skills
+
+    return _rec_skills(owner_id, store=store, limit=limit)
 
 
 def delete_learning_data(

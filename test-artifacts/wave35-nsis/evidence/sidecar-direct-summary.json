@@ -1,0 +1,30 @@
+{
+    "sidecar_pe":  "0.2.0.0",
+    "tcp_ready":  true,
+    "ready_auth":  200,
+    "health":  200,
+    "ready_body":  {
+                       "ok":  true,
+                       "product":  "prometheus",
+                       "protocol_version":  1,
+                       "schema_version":  1,
+                       "build_version":  "0.2.0",
+                       "session_nonce":  "25cce593641163e755ccedaecb7e8b45",
+                       "launch_nonce":  "wave35-sidecar-nonce-001",
+                       "executable":  {
+                                          "path":  "D:\\JARVIS\\backend\\dist\\prometheus-backend.exe",
+                                          "frozen":  true,
+                                          "pid":  5960,
+                                          "argv0":  "prometheus-backend.exe",
+                                          "size":  155996393,
+                                          "mtime_ns":  1795154671733612600,
+                                          "stamp":  "4cb0e0753d1400bcc268072c1c7051f7"
+                                      },
+                       "data_root":  {
+                                         "path":  "d:/jarvis/test-artifacts/wave35-nsis/data-sidecar-only",
+                                         "fingerprint":  "76b8e73fea4cfbe7408fdfb39fbf86b2",
+                                         "packaged":  true
+                                     }
+                   },
+    "ready_unauth":  401
+}

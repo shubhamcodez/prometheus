@@ -1,0 +1,18 @@
+{
+    "wave":  35,
+    "date":  "2026-11-19",
+    "first_install_exit":  0,
+    "isolated_prometheus_pe":  "0.2.0",
+    "bundled_backend_pe":  "0.2.0.0",
+    "health_status":  200,
+    "ready_unauth_status":  401,
+    "ready_auth_status":  200,
+    "ready_build_version":  "0.2.0",
+    "ready_ok":  true,
+    "second_boot_token_survived":  true,
+    "second_boot_ready_status":  200,
+    "nsis_reinstall_exit":  0,
+    "post_reinstall_token_survived":  true,
+    "live_pe_preserved":  true,
+    "registry_display_restored":  "0.1.6"
+}

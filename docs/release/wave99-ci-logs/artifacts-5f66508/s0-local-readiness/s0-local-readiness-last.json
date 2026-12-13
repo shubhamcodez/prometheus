@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "kind": "s0_s5_local_readiness",
+  "generated_at": "2026-11-21T19:07:28Z",
+  "wave": 97,
+  "date": "2026-11-20",
+  "version": "0.2.0",
+  "pin": {
+    "head": "5f665086ad8e87b53dc974444904a2ea2b70cfde",
+    "product_baseline_expected": "0.2.0",
+    "tree_version_expected": "0.2.0",
+    "pre_leap_pin": "e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93",
+    "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+    "staged_path_count_at_run": 0,
+    "dirty": false
+  },
+  "preference1_registry_gaps": {
+    "rechecked": true,
+    "static_introspection_ok": true,
+    "missing_from_yaml": [],
+    "closable_live_yaml_misses": [],
+    "note": "Wave93 closed 9-route drift; Wave94 recheck found no remaining closable static gaps"
+  },
+  "local_proofs": {
+    "version_pins": {
+      "ok": true,
+      "tree_versions": {
+        "package.json": "0.2.0",
+        "frontend/package.json": "0.2.0",
+        "backend/pyproject.toml": "0.2.0",
+        "src-tauri/Cargo.toml": "0.2.0",
+        "src-tauri/tauri.conf.json": "0.2.0"
+      },
+      "tree_aligned_0_2_0": true,
+      "pe_version_ok": true,
+      "head": "5f665086ad8e87b53dc974444904a2ea2b70cfde",
+      "head_matches_pre_leap_pin": false,
+      "leap_committed": true,
+      "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+      "committed_package_version": "0.2.0",
+      "committed_baseline_0_2_0": true,
+      "committed_baseline_0_1_6": false,
+      "errors": [],
+      "note": "post-leap: tree+HEAD product baseline 0.2.0"
+    },
+    "registry_pin_verify": {
+      "ok": true,
+      "surface_count": 331,
+      "missing_from_yaml": [],
+      "introspection_static_ok": true,
+      "error_count": 0,
+      "errors_sample": [],
+      "verifier": "docs/release/verify_registry_pin.py"
+    },
+    "admission_gateway_tests": {
+      "ok": true,
+      "skipped": true,
+      "reason": "skip_unittest",
+      "modules": [
+        "tests.test_pr05_capability_gateway",
+        "tests.test_s1_transport_enrollment",
+        "tests.test_s1_admission_outbox"
+      ],
+      "note": "skipped in quick mode; full aggregator run executes these modules"
+    },
+    "release_gate_subset": {
+      "ok": true,
+      "errors": [],
+      "a11y": {
+        "s5_a11y_go": false,
+        "all_flows_ready": false,
+        "ready_count": 5,
+        "flow_count": 7,
+        "default_ready": false
+      },
+      "platform": {
+        "host_platform_id": "windows-x64",
+        "advertise_ok": false,
+        "advertise_reason": "UNTESTED_PLATFORM",
+        "advertised_ids": [],
+        "s5_os_go_implied": false
+      },
+      "claims": {
+        "default_decision": "deny",
+        "unknown_claim_ok": false,
+        "unknown_reason": "CLAIM_UNKNOWN",
+        "sample_public_claim_id": "learning_measurable_improvement",
+        "sample_public_decision": {
+          "ok": false,
+          "reason_code": "CLAIM_INELIGIBLE",
+          "claim_id": "learning_measurable_improvement"
+        }
+      },
+      "note": "subset proves fail-closed foundations; never S5/G6 Go"
+    },
+    "g6_local_canary": {
+      "ok": true,
+      "skipped": true,
+      "reason": "skip_unittest",
+      "ci_yml_present": true,
+      "ci_yml_s0_local_readiness_job": true,
+      "module": "tests.test_g6_actions_local_canary",
+      "remote_actions_go": false,
+      "note": "local canary module skipped; Wave95 ci.yml s0-local-readiness job structural check; remote Actions still Not Go"
+    },
+    "product_flag_soak_defaults_off": {
+      "ok": true,
+      "errors": [],
+      "pair_count": 16,
+      "defaults_off_ok": true,
+      "product_defaults_flipped": false,
+      "gates_go_claimed": false,
+      "soak_ok": true,
+      "soak_code": "product_flag_soak_ok",
+      "shipping_defaults_on": false,
+      "note": "defaults-off proven; shipping product-on decision still open"
+    }
+  },
+  "local_ok": true,
+  "gates": {
+    "S0": {
+      "verdict": "Not Go",
+      "blockers": [
+        "actions_remote_green_and_deliberate_red_unproven",
+        "clean_lab_installer_e2e_open"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S1": {
+      "verdict": "Not Go",
+      "blockers": [
+        "actions_remote_green_and_deliberate_red_unproven",
+        "shipping_product_defaults_on_decision_open",
+        "store_cutover_flags_default_off"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S2": {
+      "verdict": "Not Go",
+      "blockers": [
+        "actions_remote_green_and_deliberate_red_unproven",
+        "shipping_product_defaults_on_decision_open",
+        "live_google_always_on_residual"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S3": {
+      "verdict": "Not Go",
+      "blockers": [
+        "cross_modal_live_playwright_desktop_vm_open",
+        "f13_f24_partials_accepted"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S4": {
+      "verdict": "Not Go",
+      "blockers": [
+        "human_attested_pilot_open",
+        "results_attested_false"
+      ],
+      "local_proofs_do_not_flip_go": true
+    },
+    "S5": {
+      "verdict": "Not Go",
+      "blockers": [
+        "os_matrix_advertise_closed",
+        "a11y_claim_eligibility_unattested",
+        "x64_and_non_windows_labs_open"
+      ],
+      "local_proofs_do_not_flip_go": true
+    }
+  },
+  "criteria_inventory": {
+    "schema_version": 1,
+    "kind": "s0_s5_criteria_inventory",
+    "normative": "Master Spec \u00a720.2",
+    "matrix_authority": "docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md",
+    "wave96_note": "Maps Spec-named checks to local evidence or explicit blockers. Every gate verdict remains Not Go; inventory never flips Go.",
+    "wave97_note": "Post-leap pin honesty: leap_committed may be true; Actions/labs/attest stay forced Not Go.",
+    "forced_not_go": {
+      "leap": false,
+      "actions_remote": true,
+      "labs": true,
+      "human_attest": true
+    },
+    "gates": {
+      "S0": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Known critical bypasses contained",
+            "local_status": "partial",
+            "evidence_or_blocker": "PR-05 + focused negatives (tree); blocker=actions_remote_green_and_deliberate_red_unproven"
+          },
+          {
+            "spec": "Harness tracked; stubs repaired",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "backend/harness/ tracked; Actions remote still required for release evidence"
+          },
+          {
+            "spec": "CI red/green trustworthy",
+            "local_status": "partial",
+            "evidence_or_blocker": "docs/release/s0_local_readiness.py + Wave96/97 release-gate suite (canary\u00b1red/gold/lint/cargo); blocker=actions_remote_success_count_0"
+          },
+          {
+            "spec": "Baseline working/repaired behavior recorded",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "leap SHA 3a9c590eb22cba3708e008be1fe7d3ad36c2af10 committed package 0.2.0; pre-leap pin e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93/0.1.6 retained as history"
+          },
+          {
+            "spec": "Go: no P0 invariant escape in core negatives",
+            "local_status": "blocked",
+            "evidence_or_blocker": "blocker=leap_then_actions_green_and_deliberate_red"
+          }
+        ]
+      },
+      "S1": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Interactive search + coding patch share admission/policy/task store/evidence/replay",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "tests.test_pr05_capability_gateway + tests.test_s1_transport_enrollment + tests.test_s1_admission_outbox"
+          },
+          {
+            "spec": "Go: crash/reconnect/conflict/denial correct",
+            "local_status": "partial",
+            "evidence_or_blocker": "automated oracles Done (tree); blocker=shipping_product_defaults_on_decision_open"
+          }
+        ]
+      },
+      "S2": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Scheduled read-only custom agent exactly-once at chat-log",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "always-on residual + outbox foundations (flags default off)"
+          },
+          {
+            "spec": "Stale worker / sleep / quiet hours",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "orchestrator + reclaim units; broader reboot thin"
+          },
+          {
+            "spec": "Unattended patch stages for approval only",
+            "local_status": "pass_tree",
+            "evidence_or_blocker": "staging helper oracles (tree)"
+          },
+          {
+            "spec": "Go: zero duplicate external sends in simulated fixtures",
+            "local_status": "pass_simulated",
+            "evidence_or_blocker": "tests.test_s2_external_zero_dupe; blocker=live_google_always_on_residual + leap_and_actions_open"
+          }
+        ]
+      },
+      "S3": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Coding patch tested in browser preview",
+            "local_status": "partial",
+            "evidence_or_blocker": "tests.test_s3_cross_modal (tree); blocker=live_playwright_product_e2e"
+          },
+          {
+            "spec": "Controlled desktop in isolated session",
+            "local_status": "partial",
+            "evidence_or_blocker": "in-process session token + Armed gate; blocker=isolated_desktop_vm_lab"
+          },
+          {
+            "spec": "Google draft/send exact approval + reconcile",
+            "local_status": "partial",
+            "evidence_or_blocker": "exact-approval foundations; blocker=live_google_lab"
+          },
+          {
+            "spec": "Go: independent state evidence; no unauthorized egress",
+            "local_status": "blocked",
+            "evidence_or_blocker": "blocker=f13_f24_partials_accepted + live_labs + leap"
+          }
+        ]
+      },
+      "S4": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Opted-in Coach; validated practice; held-out assessment",
+            "local_status": "partial",
+            "evidence_or_blocker": "tests.test_learning_s4 (tree); blocker=protected_grader_deepen"
+          },
+          {
+            "spec": "Private evidence-backed progress + deletion",
+            "local_status": "partial",
+            "evidence_or_blocker": "learning store cascade units; blocker=cross_store_i08_residual"
+          },
+          {
+            "spec": "Go: grader/provenance negatives; usability pilot meets criteria",
+            "local_status": "blocked",
+            "evidence_or_blocker": "blocker=s4_attested_pilot_results_attested_false"
+          }
+        ]
+      },
+      "S5": {
+        "verdict": "Not Go",
+        "criteria": [
+          {
+            "spec": "Per-domain oracle before spreadsheet/writing broaden",
+            "local_status": "deferred",
+            "evidence_or_blocker": "blocker=domain_oracle_labs_open"
+          },
+          {
+            "spec": "Privacy/safety contract readiness",
+            "local_status": "partial",
+            "evidence_or_blocker": "release_gates.claim_eligibility default deny; blocker=signed_readiness_contract"
+          },
+          {
+            "spec": "Go: truthful public claims; supported OS + E2E a11y tested",
+            "local_status": "blocked",
+            "evidence_or_blocker": "release_gates.a11y_readiness (5/7 ready; s5_a11y_go=false); platform advertise fail-closed; blocker=os_matrix_advertise_closed + claim_eligibility_unattested"
+          }
+        ]
+      }
+    },
+    "any_gate_go": false,
+    "fake_go": false
+  },
+  "remote_actions": {
+    "verdict": "Not Go",
+    "blockers": [
+      "ci_yml_present_on_remote_after_leap_push",
+      "actions_green_and_deliberate_red_canary_unproven"
+    ],
+    "ci_yml_s0_local_readiness_job_tree": true,
+    "success_count_honesty": 0
+  },
+  "leap": {
+    "verdict": "committed",
+    "leap_committed": true,
+    "leap_sha": "3a9c590eb22cba3708e008be1fe7d3ad36c2af10",
+    "leap_still_number_one": false,
+    "awaiting": null,
+    "note": "Leap landed; S0 still Not Go until Actions green + deliberate-red + labs."
+  },
+  "labs": {
+    "verdict": "Not Go",
+    "blockers": [
+      "f13_true_clean_machine_vm",
+      "f13_native_x64_builder",
+      "f24_live_elevated_arm_prove",
+      "f24_landlock_linux_seatbelt_macos"
+    ]
+  },
+  "human_attest": {
+    "verdict": "Not Go",
+    "blockers": [
+      "s4_attested_pilot_results_attested_false",
+      "s5_claim_eligibility_evidence_unattested"
+    ]
+  },
+  "overall_s0_s5": "all Not Go",
+  "any_gate_go": false,
+  "fake_go": false,
+  "skip_unittest": true,
+  "honesty": "local_ok means local proofs passed; it does not mean S0\u2013S5 Go. Remote Actions, labs, and human attest remain Not Go. leap_committed is not gate Go. criteria_inventory is Spec mapping only and never flips Go."
+}

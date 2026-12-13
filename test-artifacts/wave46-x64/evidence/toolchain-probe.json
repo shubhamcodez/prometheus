@@ -1,0 +1,16 @@
+{
+    "python_x64":  "C:\\Users\\007sh\\AppData\\Local\\Programs\\Python\\Python312-amd64\\python\\python.exe",
+    "msvc_hostarm64_x64_cl":  true,
+    "python_x64_exists":  true,
+    "msvc_hostarm64_x64_link":  true,
+    "staged_chromium_pe":  "AMD64",
+    "started_utc":  "2026-11-20T18:25:23.7866486Z",
+    "tiny_rustc_x64_ok":  true,
+    "rust_targets_installed":  [
+                                   "aarch64-pc-windows-msvc",
+                                   "x86_64-pc-windows-msvc"
+                               ],
+    "rust_host":  "aarch64-pc-windows-msvc",
+    "stale_x64_sidecar_mtime":  "2026-10-21T16:28:26.7171020-07:00",
+    "host_arch":  "Arm64"
+}

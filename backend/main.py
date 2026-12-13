@@ -3986,9 +3986,63 @@ async def api_revert_dream():
 
 @app.get("/memory/map")
 async def api_memory_map():
-    """2D PCA coordinates of embedded memories. Computed from the store, not placeholders."""
-    store = get_memory_store()
-    return await asyncio.to_thread(store.embedding_map)
+    """2D PCA coordinates of embedded memories plus Unified Ontology graph."""
+
+    def _build_map() -> dict[str, Any]:
+        store = get_memory_store()
+        payload = store.embedding_map()
+        try:
+            from ontology.memory_graph import ontology_store_for_memory
+
+            ont = ontology_store_for_memory(store)
+            unproj = [
+                {
+                    "id": c.chunk_id,
+                    "label": (c.summary or c.content or "")[:80],
+                    "text": (c.content or "")[:500],
+                    "source_type": c.source_type,
+                    "key": (c.metadata or {}).get("key") or "",
+                }
+                for c in getattr(store, "_plain", ())
+            ]
+            payload["ontology"] = (
+                ont.graph_payload(include_superseded=True, unprojected_facts=unproj)
+                if ont is not None
+                else {"entities": [], "claims": [], "edges": [], "unprojected_facts": unproj}
+            )
+        except Exception:
+            payload["ontology"] = {"entities": [], "claims": [], "edges": [], "unprojected_facts": []}
+        return payload
+
+    return await asyncio.to_thread(_build_map)
+
+
+@app.get("/memory/ontology")
+async def api_memory_ontology(include_superseded: bool = True):
+    """Direct inspection of the Unified Ontology entity & bi-temporal claim graph."""
+
+    def _build_ontology() -> dict[str, Any]:
+        from ontology.memory_graph import ontology_store_for_memory
+
+        store = get_memory_store()
+        ont = ontology_store_for_memory(store)
+        unproj = [
+            {
+                "id": c.chunk_id,
+                "label": (c.summary or c.content or "")[:80],
+                "text": (c.content or "")[:500],
+                "source_type": c.source_type,
+                "key": (c.metadata or {}).get("key") or "",
+            }
+            for c in getattr(store, "_plain", ())
+        ]
+        if ont is None:
+            return {"ok": True, "entities": [], "claims": [], "edges": [], "unprojected_facts": unproj}
+        data = ont.graph_payload(include_superseded=bool(include_superseded), unprojected_facts=unproj)
+        data["ok"] = True
+        return data
+
+    return await asyncio.to_thread(_build_ontology)
 
 
 @app.get("/memory/user-profile")

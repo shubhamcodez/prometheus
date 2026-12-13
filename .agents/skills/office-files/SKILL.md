@@ -2,6 +2,11 @@
 name: office-files
 description: pptx, docx, and xlsx for a PowerPoint presentation, spreadsheet, or slides.
 tools: coding
+domain_concepts: pptx, docx, xlsx, slides, spreadsheet, document
+inputs: UserPrompt, ComputedResult, MarketBundle, CalendarEvents, EmailList
+produces: OfficeDocument
+actions_used: sandbox_exec, office_check, workspace_write
+verifiers: office_check
 ---
 
 Layout and library choice live here. `tools/office_check.py` refuses a bad file. It runs when a pptx, docx, or xlsx is written and when a coding or SWE run finishes with one, even if this skill was never loaded. This skill does not refuse the file. Read the checker JSON (`office_check` on a write, `office_checks` after a sandbox run) and fix the file. A failed check means the run is not done. `render: skipped` means no render happened.

@@ -1,0 +1,31 @@
+# Install PyTorch with CUDA FIRST (required for GPU fine-tuning on Windows):
+#   pip install torch==2.11.0 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+#
+# Then install the rest:
+#   pip install -r requirements.txt
+#   pip install -e .
+
+PySide6>=6.6
+qtawesome>=1.4
+psutil
+nvidia-ml-py
+transformers>=5.0,<6
+trl>=1.7,<2
+peft
+bitsandbytes
+# Unsloth: ~2× SFT/GRPO on consumer GPUs (Liquid-recommended for LFM2.5).
+# On Windows also needs: pip install torchao triton-windows
+unsloth
+datasets
+accelerate
+lighteval
+emoji
+nltk
+huggingface_hub
+numpy>=1.26
+matplotlib>=3.8
+scikit-learn>=1.5
+umap-learn>=0.5.7
+pyinstaller>=6.0
+pytest>=8.3
+pytest-cov>=6.0

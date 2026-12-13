@@ -162,6 +162,15 @@ _STORE_REGISTER: tuple[dict[str, Any], ...] = (
         "restore_policy": "owner_tombstone",
         "note": "Wave72 owner-tagged; Wave78 unscoped when marked",
     },
+    {
+        "kind": "ontology_graph",
+        "path": "ontology/ontology.sqlite",
+        "classification": "ontology_lineage",
+        "owner_scoped": False,
+        "deletion": "prov_o_recursive_cascade",
+        "restore_policy": "ontology_claim_tombstone",
+        "note": "ADR-0001 W3C PROV-O recursive CTE cascade across derived claims and artifacts",
+    },
 )
 
 
@@ -902,6 +911,22 @@ def delete_owner_cross_store(
     memory_report = _purge_learning_tagged_memory(oid)
     product_report = _traverse_product_stores(oid, base)
 
+    prov_report: dict[str, Any] = {"claims_retracted": 0, "provenance_deleted": 0}
+    try:
+        from ontology.provenance import cascade_retract_source, owner_uri
+        from ontology.store import default_ontology_db_path, get_ontology_store
+
+        ont_casc = cascade_retract_source(owner_uri(oid), root=base, tombstone_facts=True)
+        ont_store = get_ontology_store(default_ontology_db_path(base))
+        prov_deleted = ont_store.delete_provenance_for_owner(oid)
+        prov_report = {
+            "claims_retracted": int(ont_casc.get("claims_retracted") or 0),
+            "memory_items_deleted": int(ont_casc.get("memory_items_deleted") or 0),
+            "provenance_deleted": int(prov_deleted),
+        }
+    except Exception:
+        pass
+
     # Wave78: opt-in unscoped wipe — marker required (fail-closed).
     do_unscoped = unscoped_wipe_authorized(root=base) if unscoped_wipe is None else bool(unscoped_wipe)
     unscoped_report: dict[str, Any] = {
@@ -927,6 +952,8 @@ def delete_owner_cross_store(
     deleted["product_unscoped"] = int(unscoped_report.get("purged_total") or 0)
     deleted["learning_backups_shredded"] = int(shred_report.get("shredded") or 0)
     deleted["offsite_shred_attested"] = bool(shred_report.get("offsite_shred_attested"))
+    deleted["ontology_claims_retracted"] = int(prov_report.get("claims_retracted") or 0)
+    deleted["ontology_provenance_deleted"] = int(prov_report.get("provenance_deleted") or 0)
     for kind, detail in (product_report.get("stores") or {}).items():
         deleted[f"{kind}_purged"] = int(detail.get("purged") or 0)
     for kind, detail in (unscoped_report.get("stores") or {}).items():
@@ -949,6 +976,8 @@ def delete_owner_cross_store(
     if memory_report.get("purged"):
         stores_touched.append("memory_items")
         stores_touched.append("memory_fact_tombstones")
+    if prov_report.get("claims_retracted") or prov_report.get("provenance_deleted"):
+        stores_touched.append("ontology_graph")
 
     tomb = record_owner_tombstone(
         oid,
@@ -1166,6 +1195,18 @@ def seed_offsite_shred_authorization(*, root: Path, note: str = "wave78") -> Pat
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"authorize_offsite_shred={note}\n", encoding="utf-8")
     return path
+
+
+def cascade_retract_source(
+    source_uri: str,
+    *,
+    root: Optional[Path] = None,
+    tombstone_facts: bool = False,
+) -> dict[str, Any]:
+    """Transitively retract PROV-O downstream claims, memory chunks, and spilled artifacts."""
+    from ontology.provenance import cascade_retract_source as _ont_cascade
+
+    return _ont_cascade(source_uri, root=root, tombstone_facts=tombstone_facts)
 
 
 def seed_owner_tagged_product_artifacts(

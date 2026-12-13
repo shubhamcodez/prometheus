@@ -2,6 +2,11 @@
 name: browser-task
 description: Drive a website with element refs. Use for opening a page, filling a form, finding a site, or booking. Not for the user's physical screen.
 tools: browser
+domain_concepts: website, form, booking, playwright, dom_refs
+inputs: UserPrompt
+produces: WebPageExtract, BookingConfirmation
+actions_used: browser.read, browser.act
+verifiers: snapshot_state_verify
 ---
 
 Use the browser runtime. It reads a text snapshot of controls and acts by ref. Do not move the user's mouse for a normal website.

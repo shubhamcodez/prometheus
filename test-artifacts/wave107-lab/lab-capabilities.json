@@ -1,0 +1,27 @@
+{
+    "wave":  107,
+    "date":  "2026-12-01",
+    "host":  {
+                 "arch":  "ARM64",
+                 "os":  "Microsoft Windows 11 Pro",
+                 "total_ram_gb":  31.57,
+                 "free_ram_gb":  5.02,
+                 "integrity":  "Medium",
+                 "is_admin":  false
+             },
+    "probes":  {
+                   "hyperv_get_vm":  "The term \u0027Get-VM\u0027 is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.",
+                   "vmms":  null,
+                   "windows_sandbox":  false,
+                   "docker_on_path":  false,
+                   "wsl_list":  "NAME         STATE           VERSION\r\n* Ubuntu       Stopped         2\r\n  graphcast    Stopped         2",
+                   "ubuntu_vhdx":  false,
+                   "graphcast_true":  0,
+                   "darwin":  false,
+                   "x64_setup":  [
+
+                                 ],
+                   "elevate_script":  "D:\\JARVIS\\scripts\\arm-f24-elevated-firewall.ps1",
+                   "elevate_dryrun_exit":  3
+               }
+}

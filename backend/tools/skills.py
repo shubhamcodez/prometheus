@@ -114,6 +114,27 @@ def _skill_stamp(root: Path) -> tuple[int, int]:
     return (count, mix)
 
 
+def _enrich_skill_record(record: dict[str, Any], meta: dict[str, str]) -> dict[str, Any]:
+    try:
+        from ontology.skills_dag import skill_contract_from_meta
+
+        contract = skill_contract_from_meta(
+            str(record.get("name") or ""),
+            meta,
+            tool=str(record.get("tool") or ""),
+        )
+        record["domain_concepts"] = list(contract.domain_concepts)
+        record["inputs"] = list(contract.inputs)
+        record["produces"] = list(contract.produces)
+        record["actions_used"] = list(contract.actions_used)
+        record["requires_state"] = list(contract.requires_state)
+        record["verifiers"] = list(contract.verifiers)
+        record["contract"] = contract.as_dict()
+    except Exception:
+        pass
+    return record
+
+
 def _app_skill_records() -> list[dict[str, Any]]:
     """Shipped playbooks. Bodies stay cached until a SKILL.md changes."""
     global _APP_CACHE
@@ -132,13 +153,16 @@ def _app_skill_records() -> list[dict[str, Any]]:
             meta, body = _parse_frontmatter(text)
             name = meta.get("name") or path.parent.name
             records.append(
-                {
-                    "name": name,
-                    "description": meta.get("description") or (body.splitlines()[0] if body else name),
-                    "path": f".agents/skills/{path.parent.name}/SKILL.md",
-                    "body": body,
-                    "tool": _declared_tool(meta),
-                }
+                _enrich_skill_record(
+                    {
+                        "name": name,
+                        "description": meta.get("description") or (body.splitlines()[0] if body else name),
+                        "path": f".agents/skills/{path.parent.name}/SKILL.md",
+                        "body": body,
+                        "tool": _declared_tool(meta),
+                    },
+                    meta,
+                )
             )
     with _APP_LOCK:
         _APP_CACHE = (cache_key, stamp, records)
@@ -246,13 +270,16 @@ def discover_skills(workspace_root: Optional[str] = None, max_skills: int = 40) 
                 seen.add(key)
                 declared = _declared_tool(meta)
                 found.append(
-                    {
-                        "name": skill_name,
-                        "description": meta.get("description") or (body.splitlines()[0] if body else skill_name),
-                        "path": str(path.relative_to(root)).replace("\\", "/"),
-                        "body": body,
-                        "tool": declared,
-                    }
+                    _enrich_skill_record(
+                        {
+                            "name": skill_name,
+                            "description": meta.get("description") or (body.splitlines()[0] if body else skill_name),
+                            "path": str(path.relative_to(root)).replace("\\", "/"),
+                            "body": body,
+                            "tool": declared,
+                        },
+                        meta,
+                    )
                 )
             if len(found) >= max_skills:
                 break
@@ -295,17 +322,22 @@ def select_skills(skills: list[dict[str, Any]], message: str, *, max_full: int =
     msg = (message or "").lower()
     if not msg or not skills:
         return []
-    prepared: list[tuple[dict[str, Any], str, list[str]]] = []
+    prepared: list[tuple[dict[str, Any], str, list[str], list[str]]] = []
     frequency: dict[str, int] = {}
     for s in skills:
         name = str(s.get("name") or "").lower()
         desc = str(s.get("description") or "").lower()
         words = [w for w in re.findall(r"[a-z0-9]{4,}", desc) if w not in {"this", "that", "with", "from"}]
-        prepared.append((s, name, words))
+        concepts = [
+            str(c).strip().lower().replace("_", " ")
+            for c in (s.get("domain_concepts") or [])
+            if str(c).strip()
+        ]
+        prepared.append((s, name, words, concepts))
         for word in set(words):
             frequency[word] = frequency.get(word, 0) + 1
     scored: list[tuple[int, dict[str, Any]]] = []
-    for s, name, words in prepared:
+    for s, name, words, concepts in prepared:
         score = 0
         if f"/{name}" in msg or f"skill {name}" in msg or f"use {name}" in msg:
             score += 10
@@ -316,6 +348,9 @@ def select_skills(skills: list[dict[str, Any]], message: str, *, max_full: int =
                 continue
             # A word that only this playbook uses (docx, pptx) beats a shared verb such as "write".
             score += 3 if frequency.get(word) == 1 else 1
+        for concept in concepts:
+            if len(concept) >= 3 and re.search(rf"(?<![a-z0-9]){re.escape(concept)}(?![a-z0-9])", msg):
+                score += 2
         if score:
             scored.append((score, s))
     scored.sort(key=lambda x: -x[0])

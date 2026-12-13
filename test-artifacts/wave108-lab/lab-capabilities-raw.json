@@ -1,0 +1,32 @@
+{
+    "integrity":  "Medium",
+    "elevate_dryrun_exit":  3,
+    "wsl2_ubuntu_vhdx":  false,
+    "windows_sandbox_exe":  false,
+    "date":  "2026-12-01",
+    "head":  "d702ea3c76ee6daf004da1ab3018ccaacd2d68ff",
+    "gh_present":  true,
+    "gh_auth":  "not_logged_into_any_GitHub_hosts",
+    "wsl2_graphcast_exit":  0,
+    "available_ram_gb":  2.11,
+    "docker":  false,
+    "hyperv_vmms":  "absent",
+    "computer":  "DESKTOP-HEKMMK5",
+    "total_ram_gb":  31.57,
+    "env_GH_TOKEN":  false,
+    "wave":  108,
+    "google_oauth_token_present":  false,
+    "x64_setup_present":  false,
+    "is_admin":  false,
+    "wsl2_graphcast_healthy":  true,
+    "arch":  "ARM64",
+    "hyperv_get_vm":  false,
+    "env_GITHUB_TOKEN":  false,
+    "wsl_list":  "Ubuntu Stopped 2; graphcast Stopped 2",
+    "head_short":  "d702ea3",
+    "secrets_files":  [
+                          "prometheus-api-token"
+                      ],
+    "desktop_armed":  false,
+    "is_darwin":  false
+}

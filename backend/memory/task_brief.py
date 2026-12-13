@@ -461,7 +461,13 @@ def _add(sections: dict[str, list[str]], key: str, value: Any) -> None:
     sections[key].append(fact)
 
 
-def _absorb_line(sections: dict[str, list[str]], line: str, *, role: str) -> None:
+def _absorb_line(
+    sections: dict[str, list[str]],
+    line: str,
+    *,
+    role: str,
+    allow_prose_paths: bool = True,
+) -> None:
     text = line.strip()
     if not text:
         return
@@ -471,6 +477,8 @@ def _absorb_line(sections: dict[str, list[str]], line: str, *, role: str) -> Non
         if key:
             _add(sections, key, match.group(2))
             return
+    if not allow_prose_paths:
+        return
     if role != "user" and role != "assistant":
         return
     if not _PATH.search(text):
@@ -483,11 +491,77 @@ def _absorb_line(sections: dict[str, list[str]], line: str, *, role: str) -> Non
             _add(sections, "files_examined", path)
 
 
+_STRUCTURED_READ_TOOLS = frozenset(
+    {"read_file", "view_file", "open_file", "grep", "file_grep", "search_code", "read", "examine"}
+)
+_STRUCTURED_WRITE_TOOLS = frozenset(
+    {"apply_patch", "write_file", "edit_notebook", "create_file", "write", "edit", "patch", "modify"}
+)
+
+
+def _ingest_structured_tool_event(ev: Any, sections: dict[str, list[str]]) -> bool:
+    if not isinstance(ev, dict):
+        return False
+    tool = str(ev.get("tool") or ev.get("name") or ev.get("action") or ev.get("kind") or "").strip().lower()
+    args = ev.get("args") if isinstance(ev.get("args"), dict) else (ev.get("input") if isinstance(ev.get("input"), dict) else {})
+    path = str(
+        ev.get("path")
+        or ev.get("file")
+        or args.get("path")
+        or args.get("file")
+        or ""
+    ).strip()
+    if not path:
+        return False
+    res = ev.get("result")
+    if isinstance(res, dict) and res.get("ok") is False or (isinstance(res, dict) and res.get("blocked")):
+        return True  # Structured event existed and failed/blocked — do not hallucinate modification!
+    if tool in _STRUCTURED_WRITE_TOOLS:
+        _add(sections, "files_modified", path)
+        return True
+    if tool in _STRUCTURED_READ_TOOLS:
+        _add(sections, "files_examined", path)
+        return True
+    return False
+
+
+def _extract_structured_events_from_messages(
+    messages: Optional[list],
+    sections: dict[str, list[str]],
+) -> bool:
+    import json
+
+    saw_structured = False
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        for key in ("tool_events", "artifacts"):
+            raw_list = message.get(key)
+            if isinstance(raw_list, list):
+                for item in raw_list:
+                    if _ingest_structured_tool_event(item, sections):
+                        saw_structured = True
+        tu = message.get("tool_used")
+        if isinstance(tu, dict) and _ingest_structured_tool_event(tu, sections):
+            saw_structured = True
+        if str(message.get("role") or "").strip().lower() == "tool":
+            content = str(message.get("content") or "").strip()
+            if content.startswith("{") and content.endswith("}"):
+                try:
+                    parsed = json.loads(content)
+                    if _ingest_structured_tool_event(parsed, sections):
+                        saw_structured = True
+                except json.JSONDecodeError:
+                    pass
+    return saw_structured
+
+
 def snapshot_from_messages(messages: Optional[list]) -> dict[str, list[str]]:
-    """Pull task facts out of dialogue. Labels and paths only — no model call."""
+    """Pull task facts out of dialogue. Structured tool events take precedence over prose regexes."""
     sections = empty_snapshot()
     first_user = ""
     tool_rows: list[str] = []
+    has_structured_files = _extract_structured_events_from_messages(messages, sections)
     for message in messages or []:
         if not isinstance(message, dict):
             continue
@@ -505,7 +579,12 @@ def snapshot_from_messages(messages: Optional[list]) -> dict[str, list[str]]:
             if isinstance(name, str) and name.strip():
                 _add(sections, "files_examined", name.strip())
         for line in content.splitlines():
-            _absorb_line(sections, line, role=role)
+            _absorb_line(
+                sections,
+                line,
+                role=role,
+                allow_prose_paths=not has_structured_files,
+            )
         if role == "user":
             for sentence in _SENTENCE.split(content.replace("\n", " ")):
                 piece = sentence.strip()

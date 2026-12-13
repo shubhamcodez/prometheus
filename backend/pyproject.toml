@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "prometheus-backend"
-version = "0.2.0"
+version = "0.5.0"
 description = "Prometheus FastAPI backend: OpenAI chat, task classification, desktop agent"
 authors = []
 package-mode = false

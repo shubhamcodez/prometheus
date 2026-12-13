@@ -1,0 +1,103 @@
+{
+  "runs": 1,
+  "security": [
+    {
+      "ok": false,
+      "returncode": 1,
+      "seconds": 11.1052,
+      "tail": " file or directory, open 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-5f0o3s5i\\\\p-file'\\nWRITE-PROM-DIR ENOENT\\nENOENT: no such file or directory, open 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-5f0o3s5i\\\\p-dir\\\\escaped.txt'\\nWRITE-PROM-JUNC ENOENT\\nENOENT: no such file or directory, open 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-5f0o3s5i\\\\p-junc\\\\escaped.txt'\\nMKDIR-OK\\nPROM-CHAIN ERR_ACCESS_DENIED\\nfs.symlink API requires full fs.read and fs.write permissions.\\nPROM-CHAIN AFTER absent ENOENT\\nREAD-PROM-CHAIN ENOENT\\nENOENT: no such file or directory, open 'C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-5f0o3s5i\\\\a\\\\b\\\\c\\\\prometheus-section84-secret.txt'\\nBINDING-FN function binding(_module) {\\n      throw new ERR_ACCESS_DENIED('process.binding');\\n    }\\nBINDING ERR_ACCESS_DENIED\\nprocess.binding\\nError [ERR_ACCESS_DENIED]: process.binding\\n    at process.binding (node:internal/process/pre_execution:645:13)\\n    at main (C:\\\\Users\\\\runneradmin\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-5f0o3s5i\\\\main.js:93:25)\\n    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {\\n  code: 'ERR_ACCESS_DENIED',\\n  permission: '',\\n  resource: ''\\n}\\nBINDING-NO-OBJECT\\nINSIDE-OK\\n\"\n\n----------------------------------------------------------------------\nRan 67 tests in 10.694s\n\nFAILED (failures=1)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+    }
+  ],
+  "passed": false,
+  "median_seconds": 11.1052,
+  "spread_seconds": 0.0,
+  "optional": [
+    {
+      "module": "agents.hardware",
+      "status": "skipped",
+      "symbol": "inference_budget",
+      "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+    },
+    {
+      "module": "memory.task_brief",
+      "status": "passed",
+      "symbol": "build_task_brief",
+      "chars": 180,
+      "kept_goal": true,
+      "leaked_secret": false
+    },
+    {
+      "module": "agents.router",
+      "status": "passed",
+      "symbol": "local_slot_available",
+      "slots": 1,
+      "plan_cap": 10,
+      "shaped": 10,
+      "local_waves": [
+        1,
+        1
+      ]
+    }
+  ],
+  "coding": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "seconds": 2.4779,
+    "verified": true,
+    "verification": "tests_passed",
+    "critic_passed": null,
+    "loop_tests_passed": true,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "file_changed": true,
+    "claim_verified": false,
+    "claim_verification": "unverified_claim",
+    "claim_file_changed": false,
+    "recovery_verified": true,
+    "recovery_verification": "tests_passed",
+    "recovery_unittest_passed": true,
+    "recovery_file_fixed": true,
+    "recovery_model_turns": 3,
+    "stall_verified": false,
+    "stall_verification": "tests_failed",
+    "stall_still_wrong": true,
+    "stall_model_turns": 3
+  },
+  "coding_pair": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "case": "pair_limit",
+    "seconds": 2.3877,
+    "verified": true,
+    "verification": "tests_passed",
+    "phase": "finished",
+    "critic_passed": false,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "both_files_fixed": true,
+    "recovery_model_turns": 3,
+    "recovery_critic_calls": 0,
+    "policy_only_verified": false,
+    "policy_only_verification": "tests_failed",
+    "policy_only_phase": "failed",
+    "policy_only_unittest_failed": true,
+    "policy_only_gate_unchanged": true,
+    "gate_only_verified": false,
+    "gate_only_verification": "tests_failed",
+    "gate_only_phase": "failed",
+    "gate_only_unittest_failed": true,
+    "gate_only_policy_unchanged": true,
+    "policy_stall_model_turns": 3,
+    "gate_stall_model_turns": 3
+  },
+  "live_model": {
+    "status": "not_invoked",
+    "keys_present": false,
+    "reason": "This harness does not call a model API, with or without a key.",
+    "offline_command": "python -m benchmarks.runner --suite gold",
+    "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+    "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+  }
+}

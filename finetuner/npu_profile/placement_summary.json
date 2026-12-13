@@ -1,0 +1,71 @@
+{
+  "profile_file": "D:\\finetuner\\npu_profile\\ort_profile_2026-11-26_22-36-12_383.json",
+  "node_events_by_provider": {
+    "CPUExecutionProvider": 1976,
+    "QNNExecutionProvider": 8
+  },
+  "kernel_time_us_by_provider": {
+    "CPUExecutionProvider": 739335,
+    "QNNExecutionProvider": 4485
+  },
+  "top_ops_by_provider": {
+    "CPUExecutionProvider": [
+      [
+        "MatMulNBits",
+        968
+      ],
+      [
+        "SkipSimplifiedLayerNormalization",
+        384
+      ],
+      [
+        "GroupQueryAttention",
+        192
+      ],
+      [
+        "QuickGelu",
+        192
+      ],
+      [
+        "Mul",
+        192
+      ],
+      [
+        "Shape",
+        8
+      ],
+      [
+        "Gather",
+        8
+      ],
+      [
+        "SimplifiedLayerNormalization",
+        8
+      ],
+      [
+        "ReduceSum",
+        8
+      ],
+      [
+        "Sub",
+        8
+      ],
+      [
+        "Cast",
+        8
+      ]
+    ],
+    "QNNExecutionProvider": [
+      [
+        "QNNExecutionProvider_6760115157080091886_1",
+        8
+      ]
+    ]
+  },
+  "matmul_gemm_by_provider": {
+    "CPUExecutionProvider": {
+      "MatMulNBits": 968
+    },
+    "QNNExecutionProvider": {}
+  }
+}

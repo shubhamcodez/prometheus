@@ -492,3 +492,26 @@ def _synthesise(query: str, ranked: list[dict[str, Any]], total: int, want_refs:
     if total > len(ranked):
         lines.append(f"({total - len(ranked)} more not shown.)")
     return "\n".join(lines)
+
+
+def build_workspace_graph(
+    root: Path | str,
+    *,
+    persist_to_ontology: bool = False,
+) -> dict[str, Any]:
+    """Build or reuse structural AST import, test-coverage, and decision governance edges."""
+    from ontology.workspace_graph import build_workspace_graph as _build_ws_graph
+
+    return _build_ws_graph(root, persist_to_ontology=persist_to_ontology)
+
+
+def impact_subgraph(
+    root: Path | str,
+    files: list[str] | tuple[str, ...],
+    *,
+    hops: int = 1,
+) -> dict[str, Any]:
+    """Return importers, dependencies, covering tests, and governing decisions for ``files``."""
+    from ontology.workspace_graph import impact_subgraph as _impact_subgraph
+
+    return _impact_subgraph(root, files, hops=hops)

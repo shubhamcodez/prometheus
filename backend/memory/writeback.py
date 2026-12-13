@@ -35,20 +35,36 @@ def fact_key_for(text: str) -> str:
     """Single-valued attributes share one key so a later statement replaces the earlier one.
 
     Mem0's update phase is an LLM tool call. This is the same replacement for the
-    slots the heuristic already recognizes, with no model call. Open preferences
-    ("I prefer …") stay separate rows: one key would erase unrelated tastes.
+    functional user and entity attributes recognized by the deterministic ontology
+    extractor, with no model call. Open preferences ("I prefer …") stay separate
+    rows unless polarity or a conflict group supersedes them.
     """
+    try:
+        from ontology.memory_graph import functional_fact_key_for
+
+        key = functional_fact_key_for(text or "")
+        if key:
+            return key
+    except Exception:
+        pass
     match = _SLOT.search(text or "")
     return match.group(1).lower() if match else ""
 
 
 def _looks_durable(text: str) -> bool:
     t = (text or "").strip()
-    if len(t) < 12 or len(t) > 400:
+    if len(t) < 10 or len(t) > 400:
         return False
     if t.startswith("/"):
         return False
-    return bool(_FACT_HINTS.search(t))
+    if _FACT_HINTS.search(t):
+        return True
+    try:
+        from ontology.memory_graph import has_extractable_claims
+
+        return has_extractable_claims(t)
+    except Exception:
+        return False
 
 
 def _should_ingest(chat_id: str, force: bool) -> bool:
@@ -105,6 +121,16 @@ def write_back_turn(
             )
             if stored:
                 out["facts_added"] = 1
+                if chat_id:
+                    try:
+                        from ontology.provenance import record_writeback_provenance
+
+                        record_writeback_provenance(
+                            chat_id,
+                            fact_id=str(stored.get("id") or ""),
+                        )
+                    except Exception:
+                        pass
                 try:
                     from observability.metrics import incr
 
@@ -126,6 +152,17 @@ def write_back_turn(
         out["chunks_added"] = ingest_chat(store, openai_api_key, chat_id, persist=True, only_new=True)
         out["ingested"] = True
         _mark_ingested(chat_id)
+        if out["chunks_added"] and chat_id:
+            try:
+                from ontology.provenance import record_writeback_provenance
+
+                rows = store.rows_for_source("chat", chat_id)
+                record_writeback_provenance(
+                    chat_id,
+                    chunk_ids=[str(r.get("id") or "") for r in rows if r.get("id")],
+                )
+            except Exception:
+                pass
         try:
             from observability.metrics import incr, observe
 

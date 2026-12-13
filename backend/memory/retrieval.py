@@ -115,12 +115,35 @@ def retrieve(
 ) -> List[SearchResult]:
     if not (query_text or "").strip():
         return []
+    store_len = 0
     try:
-        if len(store) == 0:
-            return []
+        store_len = len(store)
     except Exception:
-        pass
-    # A missing embedding key must not hide lexical facts and episodic rows.
+        store_len = 0
+    # A missing embedding key must not hide lexical facts, episodic rows, or ontology bridges.
+    if store_len == 0:
+        try:
+            from ontology.memory_graph import expand_entity_neighbors
+
+            ont_only = expand_entity_neighbors(query_text, max_hops=2, max_results=min(4, max(1, int(top_k))))
+            return [
+                SearchResult(
+                    chunk_id=row["chunk_id"],
+                    score=row["score"],
+                    summary=row["summary"],
+                    metadata={
+                        "kind": "semantic",
+                        "trust_tier": row["trust_tier"],
+                        "hop": row["hop"],
+                    },
+                    raw_content=row["text"],
+                    source_type="ontology",
+                    source_id=f"hop{row['hop']},trust={row['trust_tier']}",
+                )
+                for row in ont_only
+            ]
+        except Exception:
+            return []
     try:
         query_embedding = embed_single(openai_api_key, query_text) if openai_api_key else []
     except Exception:
@@ -140,11 +163,11 @@ def retrieve(
         chosen = store.rerank_mmr(hits, limit=k, lam=_MMR_LAMBDA)
     else:
         chosen = list(hits)[:k]
+    rejected = {hit.chunk_id for hit in hits} - {hit.chunk_id for hit in chosen}
+    window = query_time_window(query_text)
     if query_embedding and hasattr(store, "expand_links"):
         # A hop may still surface a memory the query rank missed. A near-copy the
         # rerank already set aside is not pasted back on as a neighbor.
-        rejected = {hit.chunk_id for hit in hits} - {hit.chunk_id for hit in chosen}
-        window = query_time_window(query_text)
         extra = []
         for hop in store.expand_links(chosen, query_embedding, limit=2):
             if hop.chunk_id in rejected:
@@ -153,8 +176,54 @@ def retrieve(
                 continue
             extra.append(hop)
         chosen = list(chosen) + extra
+
+    # Deterministic 1–2 hop ontology entity-claim expansion (tagged untrusted_retrieved).
+    if source_types is None or "ontology" in source_types:
+        try:
+            from ontology.memory_graph import expand_entity_neighbors, ontology_store_for_memory
+
+            ont_store = ontology_store_for_memory(store)
+            if ont_store is not None and ont_store.path.is_file():
+                seen_ids = {h.chunk_id for h in chosen} | rejected
+                seen_texts = {(h.raw_content or "").strip().lower() for h in chosen if h.raw_content}
+                seed_snippets = [(h.raw_content or h.summary or "")[:240] for h in chosen[:3]]
+                for item in expand_entity_neighbors(
+                    query_text,
+                    seed_texts=seed_snippets,
+                    ontology=ont_store,
+                    max_hops=2,
+                    max_results=3,
+                ):
+                    if item["chunk_id"] in seen_ids:
+                        continue
+                    if item.get("source_chunk_id") and item["source_chunk_id"] in seen_ids:
+                        continue
+                    if item["text"].strip().lower() in seen_texts:
+                        continue
+                    hop_res = SearchResult(
+                        chunk_id=item["chunk_id"],
+                        score=item["score"],
+                        summary=item["summary"],
+                        metadata={
+                            "kind": "semantic",
+                            "trust_tier": item["trust_tier"],
+                            "hop": item["hop"],
+                        },
+                        raw_content=item["text"],
+                        source_type="ontology",
+                        source_id=f"hop{item['hop']},trust={item['trust_tier']}",
+                    )
+                    if not _hop_in_window(hop_res, window):
+                        continue
+                    seen_ids.add(item["chunk_id"])
+                    chosen.append(hop_res)
+        except Exception:
+            pass
+
     if chosen and hasattr(store, "reinforce"):
-        store.reinforce([hit.chunk_id for hit in chosen])
+        real_ids = [hit.chunk_id for hit in chosen if not str(hit.chunk_id).startswith("ont:")]
+        if real_ids:
+            store.reinforce(real_ids)
     return chosen
 
 

@@ -201,7 +201,15 @@ def shape_delegation_plan(agents: list, user_message: str = "") -> list[dict]:
             continue
         seen.add(signature)
         kept.append(dict(item))
-    return _collapse_single_scope(kept, user_message or "")[:MAX_AGENTS_PER_PLAN]
+    collapsed = _collapse_single_scope(kept, user_message or "")[:MAX_AGENTS_PER_PLAN]
+    if len(collapsed) > 1:
+        try:
+            from ontology.skills_dag import validate_and_repair_plan_dag
+
+            collapsed = validate_and_repair_plan_dag(collapsed, user_message or "")
+        except Exception:
+            pass
+    return collapsed
 
 
 def _collapse_single_scope(agents: list[dict], user_message: str) -> list[dict]:
@@ -345,7 +353,14 @@ def _sanitize_plan_entry(
     if named not in {"desktop", "coding", "shell", "finance", "google", "browser", "mcp"}:
         named = ""
     low = (signal_text or g).lower()
-    if _google_reroute_for(low):
+    preserve_coding = False
+    try:
+        from ontology.skills_dag import should_preserve_coding_step
+
+        preserve_coding = should_preserve_coding_step(named, skill_name, g)
+    except Exception:
+        preserve_coding = False
+    if _google_reroute_for(low) and not preserve_coding:
         named = "google"
     elif named == "desktop" and _coding_override_for(low):
         named = "coding"
@@ -365,7 +380,13 @@ def _sanitize_plan_entry(
             declared = next((t for t, s in _TOOL_SKILLS.items() if s == skill_name.lower()), "")
         if declared:
             named = declared
-            if _google_reroute_for(low):
+            try:
+                from ontology.skills_dag import should_preserve_coding_step as _keep_code
+
+                keep_decl = _keep_code(declared, skill_name, g)
+            except Exception:
+                keep_decl = False
+            if _google_reroute_for(low) and not keep_decl:
                 named = "google"
     if named == "finance" and not _market_data_signal(signal_text or g):
         # QA-27/QA-34: small local planners send plain Q&A or a pasted number series to

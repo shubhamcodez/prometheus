@@ -1,0 +1,20 @@
+﻿== gold (fixtures must fail before and pass after official patches) ==
+  mean_bias gold_pass=True buggy_fail=True
+  off_by_one gold_pass=True buggy_fail=True
+  json_last_key gold_pass=True buggy_fail=True
+  slugify gold_pass=True buggy_fail=True
+  multi_file_tax gold_pass=True buggy_fail=True
+{
+  "n": 5,
+  "pass_rate": 1.0,
+  "by_kind": {
+    "swe-gold": 1.0
+  },
+  "failed": [],
+  "ok": true,
+  "fail_closed": true
+}
+Wrote D:\JARVIS\test-artifacts\wave49-canary\gold-last.json
+C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\langchain_core\utils\pydantic.py:42: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+  from pydantic.v1 import BaseModel as BaseModelV1
+

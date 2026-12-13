@@ -1,0 +1,28 @@
+{
+    "is_darwin":  false,
+    "elevate_exit":  3,
+    "armed":  [
+                  {
+                      "lines":  [
+                                    "desktop_armed: false"
+                                ],
+                      "path":  "C:\\Users\\007sh\\AppData\\Roaming\\Prometheus\\prometheus-config.yaml"
+                  },
+                  {
+                      "lines":  [
+                                    "desktop_armed: false"
+                                ],
+                      "path":  "D:\\JARVIS\\user_data\\prometheus-config.yaml"
+                  }
+              ],
+    "elevate_tail":  "dry-run only; would arm PrometheusF24BrowserEgress-Lab-block / PrometheusF24BrowserEgress-Lab-loopback for D:\\JARVIS\\src-tauri\\target\\release\\browsers\\chromium\\chrome.exe (elevated=False)",
+    "x64_releases":  [
+
+                     ],
+    "historical_http":  {
+                            "https://api.github.com/repos/shubhamcodez/prometheus/actions/runs/44946111407":  "404",
+                            "https://api.github.com/repos/shubhamcodez/prometheus/actions/workflows":  "404",
+                            "https://api.github.com/repos/shubhamcodez/prometheus/actions/runs/44952487384":  "404",
+                            "https://github.com/shubhamcodez/prometheus/actions/runs/44952487384":  "404"
+                        }
+}

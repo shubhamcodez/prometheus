@@ -1,0 +1,1 @@
+{"ok":false,"landlock_linux_done":false,"abi":"v1","allow_dir":"/tmp/prometheus-ll-allow","deny_path":"/etc/passwd","allow_before":0,"deny_before":0,"allow_after":0,"deny_after":0,"proved":false}

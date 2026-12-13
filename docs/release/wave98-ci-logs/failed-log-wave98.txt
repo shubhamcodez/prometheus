@@ -1,0 +1,1175 @@
+﻿Rust check (src-tauri)	cargo check	﻿2026-11-21T16:50:53.8096136Z ##[group]Run cargo check --locked
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8096504Z [36;1mcargo check --locked[0m
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8134161Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8134507Z env:
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8134696Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8134960Z   CARGO_INCREMENTAL: 0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8135167Z   CARGO_TERM_COLOR: always
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8135397Z   CACHE_ON_FAILURE: false
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:53.8135598Z ##[endgroup]
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:54.9150785Z [1m[92m    Updating[0m crates.io index
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.6606700Z [1m[92m Downloading[0m crates ...
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.7892086Z [1m[92m  Downloaded[0m cpufeatures v0.2.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.8259428Z [1m[92m  Downloaded[0m crypto-common v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.8383544Z [1m[92m  Downloaded[0m cssparser-macros v0.7.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.8564721Z [1m[92m  Downloaded[0m adler2 v2.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.9162880Z [1m[92m  Downloaded[0m darling_macro v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.9268661Z [1m[92m  Downloaded[0m defmt-parser v1.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.9385150Z [1m[92m  Downloaded[0m crc32fast v1.5.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:56.9634729Z [1m[92m  Downloaded[0m deranged v0.5.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.0000690Z [1m[92m  Downloaded[0m windows-interface v0.59.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.0161950Z [1m[92m  Downloaded[0m crossbeam-utils v0.8.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.1042314Z [1m[92m  Downloaded[0m ctor v1.0.13
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.1349408Z [1m[92m  Downloaded[0m defmt v1.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.2124386Z [1m[92m  Downloaded[0m cssparser v0.37.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.2897694Z [1m[92m  Downloaded[0m defmt-macros v1.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.3750889Z [1m[92m  Downloaded[0m dyn-clone v1.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.3985906Z [1m[92m  Downloaded[0m crossbeam-channel v0.5.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.4454086Z [1m[92m  Downloaded[0m darling v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.5590143Z [1m[92m  Downloaded[0m darling_core v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.6559350Z [1m[92m  Downloaded[0m mime v0.3.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.6834614Z [1m[92m  Downloaded[0m webview2-com-macros v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.6950706Z [1m[92m  Downloaded[0m lock_api v0.4.14
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.7124013Z [1m[92m  Downloaded[0m unicode-ident v1.0.24
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.7393997Z [1m[92m  Downloaded[0m windows-strings v0.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.7610991Z [1m[92m  Downloaded[0m multiversion_no_op v1.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.7712722Z [1m[92m  Downloaded[0m tracing-attributes v0.1.31
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.8049262Z [1m[92m  Downloaded[0m hyper-tls v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:57.8385256Z [1m[92m  Downloaded[0m ipnet v2.12.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.2103208Z [1m[92m  Downloaded[0m version_check v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.2232571Z [1m[92m  Downloaded[0m writeable v0.6.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.2469755Z [1m[92m  Downloaded[0m atomic-waker v1.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.2653724Z [1m[92m  Downloaded[0m dirs-sys v0.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.2853990Z [1m[92m  Downloaded[0m embed-resource v3.0.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.3085769Z [1m[92m  Downloaded[0m equivalent v1.0.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.3322496Z [1m[92m  Downloaded[0m form_urlencoded v1.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.3498794Z [1m[92m  Downloaded[0m new_debug_unreachable v1.0.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.3760062Z [1m[92m  Downloaded[0m tokio-native-tls v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.3972034Z [1m[92m  Downloaded[0m tower-layer v0.3.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.4117846Z [1m[92m  Downloaded[0m displaydoc v0.2.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.4521295Z [1m[92m  Downloaded[0m dpi v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.4631660Z [1m[92m  Downloaded[0m dtoa-short v0.3.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.4716284Z [1m[92m  Downloaded[0m tinystr v0.8.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.4973899Z [1m[92m  Downloaded[0m typeid v1.0.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.5143459Z [1m[92m  Downloaded[0m vswhom-sys v0.1.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.5283209Z [1m[92m  Downloaded[0m windows-implement v0.60.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.5519124Z [1m[92m  Downloaded[0m zip v4.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.6564853Z [1m[92m  Downloaded[0m base64 v0.22.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.7195670Z [1m[92m  Downloaded[0m dirs v7.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.7453321Z [1m[92m  Downloaded[0m dtoa v1.0.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.7713317Z [1m[92m  Downloaded[0m erased-serde v0.4.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.8084457Z [1m[92m  Downloaded[0m fastrand v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.8330012Z [1m[92m  Downloaded[0m hex v0.4.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.8783922Z [1m[92m  Downloaded[0m itoa v1.0.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.9099331Z [1m[92m  Downloaded[0m tinyvec v1.13.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:58.9885639Z [1m[92m  Downloaded[0m toml v1.1.6+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.0399689Z [1m[92m  Downloaded[0m tower-service v0.3.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.0482413Z [1m[92m  Downloaded[0m try-lock v0.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.0579880Z [1m[92m  Downloaded[0m notify-rust v4.18.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.0946458Z [1m[92m  Downloaded[0m toml_parser v1.1.3+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.1161742Z [1m[92m  Downloaded[0m toml_writer v1.1.2+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.1322592Z [1m[92m  Downloaded[0m tracing-core v0.1.36
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.1635492Z [1m[92m  Downloaded[0m uuid v1.26.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.1927236Z [1m[92m  Downloaded[0m walkdir v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2100541Z [1m[92m  Downloaded[0m want v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2189028Z [1m[92m  Downloaded[0m webview2-com v0.39.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2300159Z [1m[92m  Downloaded[0m windows-future v0.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2489852Z [1m[92m  Downloaded[0m fnv v1.0.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2601235Z [1m[92m  Downloaded[0m futures-macro v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2699218Z [1m[92m  Downloaded[0m url v2.5.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.2947938Z [1m[92m  Downloaded[0m windows-collections v0.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.3054651Z [1m[92m  Downloaded[0m dunce v1.0.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.3138433Z [1m[92m  Downloaded[0m getrandom v0.3.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.4545637Z [1m[92m  Downloaded[0m toml_datetime v1.1.1+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.4671157Z [1m[92m  Downloaded[0m urlpattern v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.4951003Z [1m[92m  Downloaded[0m zerovec-derive v0.11.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5181121Z [1m[92m  Downloaded[0m generic-array v0.14.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5336794Z [1m[92m  Downloaded[0m idna_adapter v1.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5502269Z [1m[92m  Downloaded[0m autocfg v1.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5688563Z [1m[92m  Downloaded[0m futures-sink v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5788262Z [1m[92m  Downloaded[0m jiff-tzdb-platform v0.1.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.5956813Z [1m[92m  Downloaded[0m tokio-util v0.7.19
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.6954808Z [1m[92m  Downloaded[0m tower-http v0.6.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8057737Z [1m[92m  Downloaded[0m tray-icon v0.25.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8307514Z [1m[92m  Downloaded[0m vswhom v0.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8422348Z [1m[92m  Downloaded[0m windows-threading v0.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8556746Z [1m[92m  Downloaded[0m fdeflate v0.3.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8743571Z [1m[92m  Downloaded[0m find-msvc-tools v0.1.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.8904334Z [1m[92m  Downloaded[0m glob v0.3.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9081853Z [1m[92m  Downloaded[0m heck v0.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9243010Z [1m[92m  Downloaded[0m http-body v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9350519Z [1m[92m  Downloaded[0m ident_case v1.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9437322Z [1m[92m  Downloaded[0m minisign-verify v0.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9656044Z [1m[92m  Downloaded[0m native-tls v0.2.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9783263Z [1m[92m  Downloaded[0m num-conv v0.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9866336Z [1m[92m  Downloaded[0m option-ext v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:50:59.9955259Z [1m[92m  Downloaded[0m powerfmt v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.0336870Z [1m[92m  Downloaded[0m serde_repr v0.1.21
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.0559660Z [1m[92m  Downloaded[0m string_cache_codegen v0.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.0644207Z [1m[92m  Downloaded[0m tower v0.5.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.1807362Z [1m[92m  Downloaded[0m unicode-segmentation v1.13.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.1986330Z [1m[92m  Downloaded[0m web-time v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.2181138Z [1m[92m  Downloaded[0m winapi-util v0.1.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.2339243Z [1m[92m  Downloaded[0m windows-link v0.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.2436176Z [1m[92m  Downloaded[0m windows-numerics v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.2628975Z [1m[92m  Downloaded[0m windows-registry v0.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:00.2839325Z [1m[92m  Downloaded[0m windows-result v0.4.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3158556Z [1m[92m  Downloaded[0m zerofrom-derive v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3159266Z [1m[92m  Downloaded[0m zeroize v1.9.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3159900Z [1m[92m  Downloaded[0m zmij v1.0.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3160509Z [1m[92m  Downloaded[0m alloc-no-stdlib v3.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3161098Z [1m[92m  Downloaded[0m alloc-stdlib v0.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3161689Z [1m[92m  Downloaded[0m bit-set v0.8.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3162257Z [1m[92m  Downloaded[0m bs58 v0.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3162896Z [1m[92m  Downloaded[0m byteorder v1.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3163544Z [1m[92m  Downloaded[0m cargo-platform v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3164194Z [1m[92m  Downloaded[0m cargo_metadata v0.19.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3164789Z [1m[92m  Downloaded[0m cc v1.4.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3165344Z [1m[92m  Downloaded[0m cfg-if v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3165931Z [1m[92m  Downloaded[0m digest v0.10.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3166509Z [1m[92m  Downloaded[0m foldhash v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3167141Z [1m[92m  Downloaded[0m futures-channel v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3167792Z [1m[92m  Downloaded[0m futures-core v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3168373Z [1m[92m  Downloaded[0m futures-io v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3168943Z [1m[92m  Downloaded[0m futures-task v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3169518Z [1m[92m  Downloaded[0m httparse v1.10.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3170097Z [1m[92m  Downloaded[0m icu_locale_core v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3170720Z [1m[92m  Downloaded[0m icu_provider v2.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3171312Z [1m[92m  Downloaded[0m indexmap v1.9.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:01.3171891Z [1m[92m  Downloaded[0m infer v0.22.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3264556Z [1m[92m  Downloaded[0m json-patch v4.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3265498Z [1m[92m  Downloaded[0m litemap v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3266363Z [1m[92m  Downloaded[0m markup5ever v0.39.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3266959Z [1m[92m  Downloaded[0m once_cell v1.21.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3267537Z [1m[92m  Downloaded[0m open v5.4.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3268587Z [1m[92m  Downloaded[0m os_pipe v1.2.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3269319Z [1m[92m  Downloaded[0m percent-encoding v2.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3269963Z [1m[92m  Downloaded[0m rand_core v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3270590Z [1m[92m  Downloaded[0m raw-window-handle v0.6.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3271217Z [1m[92m  Downloaded[0m ref-cast v1.0.27
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3271792Z [1m[92m  Downloaded[0m same-file v1.0.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3272369Z [1m[92m  Downloaded[0m serde_spanned v1.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3273207Z [1m[92m  Downloaded[0m siphasher v1.0.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3274082Z [1m[92m  Downloaded[0m smallvec v1.16.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3274957Z [1m[92m  Downloaded[0m string_cache v0.9.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3275834Z [1m[92m  Downloaded[0m sync_wrapper v1.0.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3276548Z [1m[92m  Downloaded[0m tauri-winrt-notification v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3277269Z [1m[92m  Downloaded[0m thiserror-impl v2.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3293008Z [1m[92m  Downloaded[0m utf8_iter v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3426050Z [1m[92m  Downloaded[0m web_atoms v0.2.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3543812Z [1m[92m  Downloaded[0m windows-core v0.62.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.3916679Z [1m[92m  Downloaded[0m windows-targets v0.52.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4032876Z [1m[92m  Downloaded[0m windows-targets v0.53.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4119818Z [1m[92m  Downloaded[0m winreg v0.55.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4466460Z [1m[92m  Downloaded[0m yoke v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4645820Z [1m[92m  Downloaded[0m yoke-derive v0.8.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4748299Z [1m[92m  Downloaded[0m zerofrom v0.1.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.4837023Z [1m[92m  Downloaded[0m bit-vec v0.8.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.5014834Z [1m[92m  Downloaded[0m bitflags v1.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.5428845Z [1m[92m  Downloaded[0m cargo_toml v1.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.5562409Z [1m[92m  Downloaded[0m derive_more-impl v2.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.6155605Z [1m[92m  Downloaded[0m dom_query v0.28.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.6722929Z [1m[92m  Downloaded[0m flate2 v1.1.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.7314667Z [1m[92m  Downloaded[0m getrandom v0.4.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.7836343Z [1m[92m  Downloaded[0m http-body-util v0.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.8130211Z [1m[92m  Downloaded[0m ico v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.8400636Z [1m[92m  Downloaded[0m icu_collections v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.9218699Z [1m[92m  Downloaded[0m icu_normalizer_data v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.9389058Z [1m[92m  Downloaded[0m indexmap v2.14.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.9812268Z [1m[92m  Downloaded[0m jiff-tzdb v0.1.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:02.9919262Z [1m[92m  Downloaded[0m jsonptr v0.7.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.0259928Z [1m[92m  Downloaded[0m log v0.4.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.0478271Z [1m[92m  Downloaded[0m memchr v2.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.1021167Z [1m[92m  Downloaded[0m miniz_oxide v0.8.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.1435837Z [1m[92m  Downloaded[0m miniz_oxide v0.9.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.1634989Z [1m[92m  Downloaded[0m num-traits v0.2.19
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.1997182Z [1m[92m  Downloaded[0m parking_lot_core v0.9.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.2264748Z [1m[92m  Downloaded[0m phf v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.2412069Z [1m[92m  Downloaded[0m ref-cast-impl v1.0.27
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.2537400Z [1m[92m  Downloaded[0m rustls-pki-types v1.15.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.2876955Z [1m[92m  Downloaded[0m schannel v0.1.30
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.3109421Z [1m[92m  Downloaded[0m simdutf8 v0.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.3439082Z [1m[92m  Downloaded[0m slab v0.4.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.3605738Z [1m[92m  Downloaded[0m synstructure v0.13.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.3705166Z [1m[92m  Downloaded[0m bitflags v2.13.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.4431842Z [1m[92m  Downloaded[0m block-buffer v0.10.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.4596024Z [1m[92m  Downloaded[0m derive_more v2.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.7241426Z [1m[92m  Downloaded[0m hashbrown v0.12.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.7618891Z [1m[92m  Downloaded[0m html5ever v0.39.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.8117237Z [1m[92m  Downloaded[0m http v1.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.8518389Z [1m[92m  Downloaded[0m hyper-util v0.1.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.9318625Z [1m[92m  Downloaded[0m icu_properties v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.9618367Z [1m[92m  Downloaded[0m jiff-core v0.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:03.9981156Z [1m[92m  Downloaded[0m keyboard-types v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.0340203Z [1m[92m  Downloaded[0m mio v1.2.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.1112210Z [1m[92m  Downloaded[0m muda v0.20.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.1713370Z [1m[92m  Downloaded[0m parking_lot v0.12.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.2012374Z [1m[92m  Downloaded[0m potential_utf v0.1.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.2154269Z [1m[92m  Downloaded[0m serde v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.2560393Z [1m[92m  Downloaded[0m strsim v0.11.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.2739366Z [1m[92m  Downloaded[0m windows-version v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.2870671Z [1m[92m  Downloaded[0m anyhow v1.0.104
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.3689030Z [1m[92m  Downloaded[0m camino v1.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:04.4083061Z [1m[92m  Downloaded[0m futures-util v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3427185Z [1m[92m  Downloaded[0m hashbrown v0.17.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3428413Z [1m[92m  Downloaded[0m hyper v1.11.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3429091Z [1m[92m  Downloaded[0m icu_properties_data v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3430002Z [1m[92m  Downloaded[0m idna v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3430864Z [1m[92m  Downloaded[0m phf_generator v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3431560Z [1m[92m  Downloaded[0m pin-project-lite v0.2.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3432235Z [1m[92m  Downloaded[0m precomputed-hash v0.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3432874Z [1m[92m  Downloaded[0m rustc_version v0.4.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3433512Z [1m[92m  Downloaded[0m rustversion v1.0.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.3587441Z [1m[92m  Downloaded[0m serde_json v1.0.151
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.6425656Z [1m[92m  Downloaded[0m serde_with v3.23.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.9076500Z [1m[92m  Downloaded[0m base64 v0.23.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:05.9531893Z [1m[92m  Downloaded[0m chrono v0.4.45
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.0150342Z [1m[92m  Downloaded[0m core_detect v1.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.0339240Z [1m[92m  Downloaded[0m phf_codegen v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.0440932Z [1m[92m  Downloaded[0m phf_macros v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.0561381Z [1m[92m  Downloaded[0m phf_shared v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.0663226Z [1m[92m  Downloaded[0m png v0.18.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8613083Z [1m[92m  Downloaded[0m quick-xml v0.42.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8614007Z [1m[92m  Downloaded[0m serialize-to-javascript-impl v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8614734Z [1m[92m  Downloaded[0m sha2 v0.10.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8615348Z [1m[92m  Downloaded[0m static_vcruntime v3.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8616009Z [1m[92m  Downloaded[0m syn v3.0.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8616553Z [1m[92m  Downloaded[0m zerotrie v0.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8617462Z [1m[92m  Downloaded[0m ppv-lite86 v0.2.21
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8618555Z [1m[92m  Downloaded[0m quote v1.0.47
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8619403Z [1m[92m  Downloaded[0m rand_chacha v0.9.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8620043Z [1m[92m  Downloaded[0m serde_core v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8620690Z [1m[92m  Downloaded[0m shared_child v1.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8621326Z [1m[92m  Downloaded[0m simd-adler32 v0.3.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8621937Z [1m[92m  Downloaded[0m socket2 v0.6.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8622578Z [1m[92m  Downloaded[0m stable_deref_trait v1.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8623033Z [1m[92m  Downloaded[0m tauri-runtime v2.12.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8623373Z [1m[92m  Downloaded[0m tendril v0.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8623672Z [1m[92m  Downloaded[0m zlib-rs v0.6.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8623955Z [1m[92m  Downloaded[0m bytes v1.12.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8624262Z [1m[92m  Downloaded[0m cookie v0.18.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8624581Z [1m[92m  Downloaded[0m encoding_rs v0.8.42
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:06.8625249Z [1m[92m  Downloaded[0m icu_normalizer v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8642135Z [1m[92m  Downloaded[0m rfd v0.15.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8643587Z [1m[92m  Downloaded[0m schemars v0.8.22
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8644409Z [1m[92m  Downloaded[0m tauri-codegen v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8646636Z [1m[92m  Downloaded[0m tauri-plugin-shell v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8647367Z [1m[92m  Downloaded[0m typenum v1.20.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8648043Z [1m[92m  Downloaded[0m cfb v0.14.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8649810Z [1m[92m  Downloaded[0m jiff v0.2.37
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:07.8650492Z [1m[92m  Downloaded[0m libc v0.2.189
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.1034500Z [1m[92m  Downloaded[0m plist v1.10.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.1541919Z [1m[92m  Downloaded[0m proc-macro2 v1.0.107
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.1838251Z [1m[92m  Downloaded[0m schemars v0.9.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.6273390Z [1m[92m  Downloaded[0m serde-untagged v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.6456111Z [1m[92m  Downloaded[0m shlex v2.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.6638029Z [1m[92m  Downloaded[0m softbuffer v0.4.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.7012620Z [1m[92m  Downloaded[0m tauri-macros v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.7143553Z [1m[92m  Downloaded[0m tauri-plugin v2.7.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.7237754Z [1m[92m  Downloaded[0m zerovec v0.11.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.7933462Z [1m[92m  Downloaded[0m rustc-hash v2.1.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.8059646Z [1m[92m  Downloaded[0m tauri-plugin-process v2.4.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.8273588Z [1m[92m  Downloaded[0m tauri-plugin-updater v2.14.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.8523956Z [1m[92m  Downloaded[0m rand v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.8920872Z [1m[92m  Downloaded[0m schemars_derive v0.8.22
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.9146292Z [1m[92m  Downloaded[0m serde_derive_internals v0.29.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.9290799Z [1m[92m  Downloaded[0m tauri-plugin-notification v2.7.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:08.9997916Z [1m[92m  Downloaded[0m winnow v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:10.9230745Z [1m[92m  Downloaded[0m wry v0.57.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:10.9983592Z [1m[92m  Downloaded[0m scopeguard v1.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.0101231Z [1m[92m  Downloaded[0m regex v1.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.0601895Z [1m[92m  Downloaded[0m serialize-to-javascript v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.0749688Z [1m[92m  Downloaded[0m servo_arc v0.4.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.0864566Z [1m[92m  Downloaded[0m aho-corasick v1.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.1339250Z [1m[92m  Downloaded[0m reqwest v0.13.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.1806812Z [1m[92m  Downloaded[0m serde_with_macros v3.23.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.2003798Z [1m[92m  Downloaded[0m tauri-build v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.2141505Z [1m[92m  Downloaded[0m semver v1.0.28
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.2415910Z [1m[92m  Downloaded[0m brotli-decompressor v6.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.2828318Z [1m[92m  Downloaded[0m regex-syntax v0.8.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.3962797Z [1m[92m  Downloaded[0m schemars v1.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.8579809Z [1m[92m  Downloaded[0m selectors v0.38.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:11.8774471Z [1m[92m  Downloaded[0m serde_derive v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:12.6497190Z [1m[92m  Downloaded[0m tauri-runtime-wry v2.12.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:12.6820029Z [1m[92m  Downloaded[0m time-macros v0.2.32
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:12.7132376Z [1m[92m  Downloaded[0m zerocopy v0.8.57
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.0259591Z [1m[92m  Downloaded[0m syn v2.0.119
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.1240388Z [1m[92m  Downloaded[0m time-core v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.1334451Z [1m[92m  Downloaded[0m tracing v0.1.44
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.2232744Z [1m[92m  Downloaded[0m thiserror v2.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.5636177Z [1m[92m  Downloaded[0m tao v0.37.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.7109016Z [1m[92m  Downloaded[0m tauri-utils v2.10.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.7540038Z [1m[92m  Downloaded[0m tauri v2.12.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.9135331Z [1m[92m  Downloaded[0m tauri-winres v0.3.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.9313624Z [1m[92m  Downloaded[0m tempfile v3.27.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:13.9548494Z [1m[92m  Downloaded[0m regex-automata v0.4.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:14.0665530Z [1m[92m  Downloaded[0m time v0.3.55
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:14.2472089Z [1m[92m  Downloaded[0m tokio v1.53.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:15.3159722Z [1m[92m  Downloaded[0m brotli v9.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:15.3948662Z [1m[92m  Downloaded[0m windows_x86_64_msvc v0.52.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:15.4158769Z [1m[92m  Downloaded[0m windows_x86_64_msvc v0.53.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:15.4399344Z [1m[92m  Downloaded[0m window-vibrancy v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:15.4780635Z [1m[92m  Downloaded[0m windows-sys v0.61.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:16.7309638Z [1m[92m  Downloaded[0m windows-sys v0.59.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:17.0953291Z [1m[92m  Downloaded[0m windows-sys v0.60.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:17.6682327Z [1m[92m  Downloaded[0m webview2-com-sys v0.39.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:17.7667549Z [1m[92m  Downloaded[0m windows v0.62.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:21.3489190Z [1m[92m   Compiling[0m proc-macro2 v1.0.107
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:21.3490311Z [1m[92m   Compiling[0m quote v1.0.47
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:31.9551539Z [1m[92m   Compiling[0m unicode-ident v1.0.24
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:33.2717185Z [1m[92m    Checking[0m windows-link v0.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:33.3264299Z [1m[92m   Compiling[0m serde_core v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:36.1582537Z [1m[92m   Compiling[0m syn v3.0.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:37.1196141Z [1m[92m   Compiling[0m syn v2.0.119
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:43.2672024Z [1m[92m   Compiling[0m synstructure v0.13.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:44.2139719Z [1m[92m   Compiling[0m zerovec-derive v0.11.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:44.6878555Z [1m[92m   Compiling[0m zerofrom-derive v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:45.8833920Z [1m[92m   Compiling[0m yoke-derive v0.8.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:46.6775740Z [1m[92m   Compiling[0m displaydoc v0.2.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:47.5608809Z [1m[92m   Compiling[0m serde_derive v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:47.6281078Z [1m[92m   Compiling[0m siphasher v1.0.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:47.8997392Z [1m[92m   Compiling[0m phf_shared v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:48.4152837Z [1m[92m   Compiling[0m cfg-if v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:48.4602575Z [1m[92m   Compiling[0m icu_properties_data v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:48.6654380Z [1m[92m   Compiling[0m icu_normalizer_data v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:48.8927882Z [1m[92m   Compiling[0m fastrand v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:49.0500448Z [1m[92m   Compiling[0m phf_generator v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:49.2526620Z [1m[92m   Compiling[0m stable_deref_trait v1.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:49.3112540Z [1m[92m   Compiling[0m thiserror v2.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:50.1111944Z [1m[92m   Compiling[0m thiserror-impl v2.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:51.9073355Z [1m[92m   Compiling[0m zmij v1.0.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:52.2247591Z [1m[92m   Compiling[0m zerofrom v0.1.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:52.3351365Z [1m[92m   Compiling[0m smallvec v1.16.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:52.5619980Z [1m[92m   Compiling[0m yoke v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:52.8446392Z [1m[92m   Compiling[0m zerovec v0.11.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:53.6645398Z [1m[92m   Compiling[0m parking_lot_core v0.9.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:53.9188157Z [1m[92m   Compiling[0m serde v1.0.229
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:54.2811537Z [1m[92m   Compiling[0m phf_macros v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:54.6567865Z [1m[92m   Compiling[0m memchr v2.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:55.7632755Z [1m[92m    Checking[0m windows-sys v0.61.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:56.0254177Z [1m[92m   Compiling[0m time-core v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:56.2835480Z [1m[92m   Compiling[0m typeid v1.0.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:56.5557679Z [1m[92m   Compiling[0m num-conv v0.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:56.7527712Z [1m[92m   Compiling[0m tinystr v0.8.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:57.0507235Z [1m[92m   Compiling[0m phf_codegen v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:57.1633544Z [1m[92m   Compiling[0m strsim v0.11.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:57.5506819Z [1m[92m   Compiling[0m writeable v0.6.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:57.7879771Z [1m[92m   Compiling[0m itoa v1.0.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:57.9679233Z [1m[92m   Compiling[0m ident_case v1.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:51:58.0506292Z [1m[92m   Compiling[0m litemap v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:02.1776787Z [1m[92m   Compiling[0m icu_locale_core v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:02.1777468Z [1m[92m   Compiling[0m darling_core v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6787946Z [1m[92m   Compiling[0m potential_utf v0.1.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6790681Z [1m[92m   Compiling[0m zerotrie v0.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6792101Z [1m[92m   Compiling[0m getrandom v0.4.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6792914Z [1m[92m   Compiling[0m utf8_iter v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6794483Z [1m[92m   Compiling[0m erased-serde v0.4.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.6817796Z [1m[92m   Compiling[0m icu_collections v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.9518964Z [1m[92m   Compiling[0m icu_provider v2.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:06.9574852Z [1m[92m   Compiling[0m darling_macro v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2857675Z [1m[92m   Compiling[0m scopeguard v1.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2858495Z [1m[92m   Compiling[0m new_debug_unreachable v1.0.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2859129Z [1m[92m   Compiling[0m lock_api v0.4.14
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2859718Z [1m[92m   Compiling[0m darling v0.24.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2860265Z [1m[92m   Compiling[0m phf v0.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2860838Z [1m[92m   Compiling[0m string_cache_codegen v0.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2861477Z [1m[92m   Compiling[0m precomputed-hash v0.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2862088Z [1m[92m   Compiling[0m serde_json v1.0.151
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2862915Z [1m[92m   Compiling[0m anyhow v1.0.104
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2863457Z [1m[92m   Compiling[0m web_atoms v0.2.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2864023Z [1m[92m   Compiling[0m icu_normalizer v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2864640Z [1m[92m   Compiling[0m icu_properties v2.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2865221Z [1m[92m   Compiling[0m parking_lot v0.12.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:11.2865797Z [1m[92m   Compiling[0m serde_with_macros v3.23.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4437639Z [1m[92m   Compiling[0m semver v1.0.28
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4438340Z [1m[92m   Compiling[0m winnow v1.0.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4438999Z [1m[92m   Compiling[0m toml_parser v1.1.3+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4439994Z [1m[92m   Compiling[0m idna_adapter v1.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4440599Z [1m[92m   Compiling[0m string_cache v0.9.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4441213Z [1m[92m   Compiling[0m serde_spanned v1.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4441901Z [1m[92m   Compiling[0m toml_datetime v1.1.1+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.4442565Z [1m[92m   Compiling[0m bitflags v2.13.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.5681902Z [1m[92m   Compiling[0m autocfg v1.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:15.6325548Z [1m[92m   Compiling[0m libc v0.2.189
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.0614493Z [1m[92m   Compiling[0m log v0.4.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.1065793Z [1m[92m   Compiling[0m dtoa v1.0.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.2447365Z [1m[92m   Compiling[0m toml_writer v1.1.2+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.2508101Z [1m[92m   Compiling[0m percent-encoding v2.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.4382785Z [1m[92m   Compiling[0m form_urlencoded v1.2.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.4799067Z [1m[92m   Compiling[0m toml v1.1.6+spec-1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.5941059Z [1m[92m   Compiling[0m dtoa-short v0.3.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.6955925Z [1m[92m   Compiling[0m indexmap v1.9.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:16.9389355Z [1m[92m   Compiling[0m uuid v1.26.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:18.4548280Z [1m[92m   Compiling[0m idna v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:18.5710774Z [1m[92m   Compiling[0m tendril v0.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:18.9147066Z [1m[92m   Compiling[0m selectors v0.38.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3551055Z [1m[92m   Compiling[0m aho-corasick v1.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3552269Z [1m[92m   Compiling[0m derive_more-impl v2.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3552907Z [1m[92m   Compiling[0m cssparser-macros v0.7.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3554188Z [1m[92m   Compiling[0m regex-syntax v0.8.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3555101Z [1m[92m   Compiling[0m alloc-no-stdlib v3.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3556576Z [1m[92m   Compiling[0m camino v1.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3581523Z [1m[92m   Compiling[0m windows_x86_64_msvc v0.52.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3600503Z [1m[92m   Compiling[0m alloc-stdlib v0.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:23.3601232Z [1m[92m   Compiling[0m cssparser v0.37.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:24.0531604Z [1m[92m   Compiling[0m regex-automata v0.4.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:25.1131801Z [1m[92m   Compiling[0m derive_more v2.1.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:25.2243472Z [1m[92m   Compiling[0m markup5ever v0.39.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7244724Z [1m[92m   Compiling[0m url v2.5.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7245473Z [1m[92m   Compiling[0m winapi-util v0.1.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7246095Z [1m[92m   Compiling[0m servo_arc v0.4.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7246772Z [1m[92m   Compiling[0m serde_derive_internals v0.29.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7247442Z [1m[92m   Compiling[0m equivalent v1.0.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7248042Z [1m[92m   Compiling[0m schemars v0.8.22
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7248622Z [1m[92m   Compiling[0m powerfmt v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7249188Z [1m[92m   Compiling[0m web-time v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7249753Z [1m[92m   Compiling[0m hashbrown v0.17.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7250336Z [1m[92m   Compiling[0m rustc-hash v2.1.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7250898Z [1m[92m   Compiling[0m bit-vec v0.8.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7251432Z [1m[92m   Compiling[0m fnv v1.0.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:29.7251972Z [1m[92m   Compiling[0m hashbrown v0.12.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:34.0410422Z [1m[92m   Compiling[0m deranged v0.5.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:34.0411577Z [1m[92m   Compiling[0m indexmap v2.14.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:34.0431008Z [1m[92m   Compiling[0m time v0.3.55
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:34.0446574Z [1m[92m   Compiling[0m cfb v0.14.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:34.0590790Z [1m[92m   Compiling[0m bit-set v0.8.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:38.4531490Z [1m[92m   Compiling[0m schemars_derive v0.8.22
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7296710Z [1m[92m   Compiling[0m same-file v1.0.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7297349Z [1m[92m   Compiling[0m regex v1.13.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7297947Z [1m[92m   Compiling[0m html5ever v0.39.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7298572Z [1m[92m   Compiling[0m brotli-decompressor v6.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7299541Z [1m[92m   Compiling[0m jsonptr v0.7.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7300135Z [1m[92m   Compiling[0m cargo-platform v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7300716Z [1m[92m   Compiling[0m quick-xml v0.42.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7301269Z [1m[92m   Compiling[0m dyn-clone v1.0.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7301819Z [1m[92m   Compiling[0m tauri-utils v2.10.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7302380Z [1m[92m   Compiling[0m foldhash v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7302949Z [1m[92m   Compiling[0m dunce v1.0.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7303470Z [1m[92m   Compiling[0m base64 v0.23.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7304013Z [1m[92m   Compiling[0m bytes v1.12.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7304516Z [1m[92m   Compiling[0m plist v1.10.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7305049Z [1m[92m   Compiling[0m http v1.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:42.7305610Z [1m[92m   Compiling[0m dom_query v0.28.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:43.3856668Z [1m[92m   Compiling[0m json-patch v4.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:43.8764788Z [1m[92m   Compiling[0m cargo_metadata v0.19.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:43.9782483Z [1m[92m   Compiling[0m brotli v9.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:45.8947161Z [1m[92m   Compiling[0m urlpattern v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:46.9623946Z [1m[92m   Compiling[0m walkdir v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:47.3427586Z [1m[92m   Compiling[0m serde-untagged v0.1.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:47.6221977Z [1m[92m   Compiling[0m infer v0.22.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:48.4393520Z [1m[92m   Compiling[0m serde_with v3.23.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:49.4198910Z [1m[92m    Checking[0m windows-strings v0.5.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:49.6156279Z [1m[92m    Checking[0m windows-result v0.4.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:49.7511425Z [1m[92m   Compiling[0m glob v0.3.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:50.2191209Z [1m[92m   Compiling[0m ctor v1.0.13
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:51.4061492Z [1m[92m   Compiling[0m find-msvc-tools v0.1.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:52.5950239Z [1m[92m   Compiling[0m shlex v2.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:53.3431509Z [1m[92m   Compiling[0m cc v1.4.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:55.4583977Z [1m[92m   Compiling[0m version_check v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:56.3587200Z [1m[92m   Compiling[0m vswhom-sys v0.1.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:57.2341478Z [1m[92m    Checking[0m pin-project-lite v0.2.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:52:58.2221832Z [1m[92m   Compiling[0m windows-targets v0.52.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:02.5451425Z [1m[92m   Compiling[0m windows-interface v0.59.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:03.4942127Z [1m[92m   Compiling[0m windows-implement v0.60.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:04.9547179Z [1m[92m    Checking[0m windows-core v0.62.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:05.6905176Z [1m[92m   Compiling[0m windows-sys v0.59.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:10.6763363Z [1m[92m   Compiling[0m winreg v0.55.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:11.0537523Z [1m[92m   Compiling[0m vswhom v0.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3722975Z [1m[92m   Compiling[0m rustc_version v0.4.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3723725Z [1m[92m   Compiling[0m option-ext v0.2.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3724325Z [1m[92m   Compiling[0m dirs-sys v0.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3724925Z [1m[92m   Compiling[0m embed-resource v3.0.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3725567Z [1m[92m    Checking[0m windows-threading v0.2.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3726207Z [1m[92m   Compiling[0m heck v0.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3726762Z [1m[92m    Checking[0m once_cell v1.21.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3727395Z [1m[92m    Checking[0m windows-future v0.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:15.3728035Z [1m[92m   Compiling[0m tauri-winres v0.3.6
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8549629Z [1m[92m   Compiling[0m dirs v7.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8550598Z [1m[92m    Checking[0m windows-collections v0.3.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8551269Z [1m[92m    Checking[0m windows-numerics v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8551880Z [1m[92m   Compiling[0m cargo_toml v1.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8552414Z [1m[92m    Checking[0m mio v1.2.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8552938Z [1m[92m    Checking[0m socket2 v0.6.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8553508Z [1m[92m   Compiling[0m crc32fast v1.5.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8554125Z [1m[92m   Compiling[0m static_vcruntime v3.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:19.8554715Z [1m[92m    Checking[0m tokio v1.53.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:24.5487267Z [1m[92m   Compiling[0m tauri-build v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:24.5488036Z [1m[92m    Checking[0m windows v0.62.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:24.5488619Z [1m[92m   Compiling[0m tauri-plugin v2.7.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:24.5489263Z [1m[92m   Compiling[0m generic-array v0.14.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:24.5489862Z [1m[92m   Compiling[0m simd-adler32 v0.3.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:25.8007555Z [1m[92m   Compiling[0m time-macros v0.2.32
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:29.6609734Z [1m[92m    Checking[0m raw-window-handle v0.6.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:30.2317676Z [1m[92m   Compiling[0m typenum v1.20.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:31.2405502Z [1m[92m   Compiling[0m adler2 v2.0.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:31.4732706Z [1m[92m    Checking[0m futures-core v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:35.0519701Z [1m[92m   Compiling[0m tauri v2.12.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:36.4002097Z [1m[92m    Checking[0m tracing-core v0.1.36
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:37.7609635Z [1m[92m   Compiling[0m webview2-com-sys v0.39.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:38.2238038Z [1m[92m    Checking[0m windows-version v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:38.2903166Z [1m[92m   Compiling[0m crossbeam-utils v0.8.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:44.6491116Z [1m[92m    Checking[0m tracing v0.1.44
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:44.9705469Z [1m[92m   Compiling[0m miniz_oxide v0.9.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:46.5815415Z [1m[92m   Compiling[0m cookie v0.18.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:46.7912921Z [1m[92m    Checking[0m dpi v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:49.2165543Z [1m[92m   Compiling[0m getrandom v0.3.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:51.7259216Z [1m[92m   Compiling[0m flate2 v1.1.10
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:54.2514047Z [1m[92m   Compiling[0m crypto-common v0.1.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:54.3431705Z [1m[92m   Compiling[0m block-buffer v0.10.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:54.4601304Z [1m[92m   Compiling[0m miniz_oxide v0.8.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:55.7471935Z [1m[92m   Compiling[0m fdeflate v0.3.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:53:57.3817749Z [1m[92m   Compiling[0m webview2-com-macros v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:00.0298548Z [1m[92m   Compiling[0m png v0.18.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:01.8056218Z [1m[92m   Compiling[0m digest v0.10.7
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:06.3042569Z [1m[92m    Checking[0m crossbeam-channel v0.5.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:06.4213065Z [1m[92m    Checking[0m webview2-com v0.39.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:09.8667190Z [1m[92m   Compiling[0m cpufeatures v0.2.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:10.0828784Z [1m[92m   Compiling[0m wry v0.57.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:10.4650826Z [1m[92m   Compiling[0m tauri-runtime v2.12.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:10.5510848Z [1m[92m   Compiling[0m byteorder v1.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:10.8271265Z [1m[92m   Compiling[0m ico v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:11.6288777Z [1m[92m   Compiling[0m sha2 v0.10.9
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:12.3264792Z [1m[92m    Checking[0m http-body v1.1.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:12.4253397Z [1m[92m   Compiling[0m futures-macro v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:13.5345323Z [1m[92m    Checking[0m slab v0.4.12
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:13.6807649Z [1m[92m    Checking[0m unicode-segmentation v1.13.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:14.1909619Z [1m[92m   Compiling[0m httparse v1.10.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:14.5657229Z [1m[92m   Compiling[0m muda v0.20.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:14.7725153Z [1m[92m    Checking[0m futures-task v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:14.8934972Z [1m[92m   Compiling[0m tauri-runtime-wry v2.12.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:15.1169753Z [1m[92m    Checking[0m futures-util v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:17.1459074Z [1m[92m    Checking[0m tao v0.37.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:17.2837027Z [1m[92m   Compiling[0m tauri-codegen v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:19.3808391Z [1m[92m    Checking[0m softbuffer v0.4.8
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:19.6215725Z [1m[92m    Checking[0m keyboard-types v0.8.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:19.9975307Z [1m[92m   Compiling[0m serialize-to-javascript-impl v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.4655705Z [1m[92m    Checking[0m tower-service v0.3.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.5223427Z [1m[92m   Compiling[0m zerocopy v0.8.57
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.7058866Z [1m[92m   Compiling[0m native-tls v0.2.18
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.9241833Z [1m[92m    Checking[0m try-lock v0.2.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.9518087Z [1m[92m   Compiling[0m rustversion v1.0.23
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:20.9868687Z [1m[92m    Checking[0m want v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:21.3673427Z [1m[92m    Checking[0m serialize-to-javascript v0.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:21.4552348Z [1m[92m   Compiling[0m tauri-macros v2.7.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.1431161Z [1m[92m    Checking[0m window-vibrancy v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.3255069Z [1m[92m    Checking[0m futures-channel v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.5171256Z [1m[92m    Checking[0m schannel v0.1.30
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.5348810Z [1m[92m   Compiling[0m serde_repr v0.1.21
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.8747231Z [1m[92m    Checking[0m atomic-waker v1.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:23.9363522Z [1m[92m    Checking[0m mime v0.3.17
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:24.0645475Z [1m[92m   Compiling[0m windows_x86_64_msvc v0.53.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:24.2906707Z [1m[92m    Checking[0m hyper v1.11.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:30.5573251Z [1m[92m    Checking[0m sync_wrapper v1.0.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:30.6193899Z [1m[92m    Checking[0m windows-registry v0.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:30.7829077Z [1m[92m    Checking[0m base64 v0.22.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:30.9111999Z [1m[92m    Checking[0m ipnet v2.12.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:31.0443474Z [1m[92m    Checking[0m tower-layer v0.3.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:31.1627431Z [1m[92m    Checking[0m hyper-util v0.1.20
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:31.2011545Z [1m[92m    Checking[0m tower v0.5.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:31.7341559Z [1m[92m    Checking[0m ppv-lite86 v0.2.21
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.1697617Z [1m[92m   Compiling[0m encoding_rs v0.8.42
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.3171477Z [1m[92m    Checking[0m tokio-native-tls v0.3.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.3912519Z [1m[92m    Checking[0m http-body-util v0.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.4466595Z [1m[92m    Checking[0m rand_core v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.6018313Z [1m[92m   Compiling[0m tauri-plugin-process v2.4.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:32.6658827Z [1m[92m   Compiling[0m tauri-plugin-updater v2.14.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:33.5552755Z [1m[92m   Compiling[0m tauri-plugin-notification v2.7.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:33.6287177Z [1m[92m   Compiling[0m tauri-plugin-shell v2.5.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:34.6862675Z [1m[92m    Checking[0m futures-sink v0.3.34
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:34.7563611Z [1m[92m    Checking[0m zeroize v1.9.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:34.8033885Z [1m[92m    Checking[0m tokio-util v0.7.19
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:34.8973073Z [1m[92m    Checking[0m rustls-pki-types v1.15.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.2760219Z [1m[92m    Checking[0m hyper-tls v0.6.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.2956988Z [1m[92m    Checking[0m rand_chacha v0.9.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.4388664Z [1m[92m    Checking[0m windows-targets v0.53.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.4888178Z [1m[92m    Checking[0m tower-http v0.6.11
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.4916986Z [1m[92m    Checking[0m tauri-winrt-notification v0.8.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:35.9807697Z [1m[92m    Checking[0m simdutf8 v0.1.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:36.0578774Z [1m[92m   Compiling[0m multiversion_no_op v1.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:36.1579264Z [1m[92m    Checking[0m core_detect v1.0.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:36.2658363Z [1m[92m   Compiling[0m rfd v0.15.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:36.4769644Z [1m[92m    Checking[0m tempfile v3.27.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:36.6916813Z [1m[92m    Checking[0m zip v4.6.1
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:37.4105101Z [1m[92m    Checking[0m notify-rust v4.18.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:37.6163260Z [1m[92m    Checking[0m reqwest v0.13.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:37.9600856Z [1m[92m    Checking[0m rand v0.9.5
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:38.4578437Z [1m[92m    Checking[0m windows-sys v0.60.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:39.9481851Z [1m[92m    Checking[0m open v5.4.4
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:40.0667006Z [1m[92m   Compiling[0m prometheus v0.2.0 (D:\a\prometheus\prometheus\src-tauri)
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:40.7840630Z [1m[92m    Checking[0m os_pipe v1.2.3
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:40.8885528Z [1m[92m    Checking[0m shared_child v1.1.2
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:40.9892815Z [1m[92m    Checking[0m minisign-verify v0.3.0
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4703334Z [1m[91merror[0m: failed to run custom build command for `prometheus v0.2.0 (D:\a\prometheus\prometheus\src-tauri)`
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4704447Z 
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4704997Z Caused by:
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4770551Z   process didn't exit successfully: `D:\a\prometheus\prometheus\src-tauri\target\debug\build\prometheus/04441854ebe44607\out\build_script_build` (exit code: 101)
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4771970Z   --- stdout
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4772467Z   cargo:rerun-if-env-changed=TAURI_CONFIG
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4773084Z   cargo:rustc-check-cfg=cfg(desktop)
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4773692Z   cargo:rustc-cfg=desktop
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4774197Z   cargo:rustc-check-cfg=cfg(mobile)
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4774981Z   cargo:rerun-if-changed=D:\a\prometheus\prometheus\src-tauri\tauri.conf.json
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4776132Z   cargo:rerun-if-changed=D:\a\prometheus\prometheus\src-tauri\tauri.windows.conf.json
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4777167Z   cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_APP_NAME=desktop
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4778055Z   cargo:rustc-env=TAURI_ANDROID_PACKAGE_NAME_PREFIX=com_prometheus
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4778814Z   cargo:rustc-check-cfg=cfg(dev)
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4779383Z   cargo:rustc-cfg=dev
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4779883Z   cargo:rerun-if-changed=permissions
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4781244Z   cargo:PERMISSION_FILES_PATH=D:\a\prometheus\prometheus\src-tauri\target\debug\build\prometheus/6f0341eb83c6c42c\out\app-manifest\__app__-permission-files
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4782880Z   cargo:rerun-if-changed=D:\a\prometheus\prometheus\src-tauri\capabilities
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4783798Z   cargo:rerun-if-env-changed=REMOVE_UNUSED_COMMANDS
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4784595Z   cargo:rustc-env=TAURI_ENV_TARGET_TRIPLE=x86_64-pc-windows-msvc
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4785568Z   cargo:rerun-if-changed=binaries\prometheus-backend-x86_64-pc-windows-msvc.exe
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4789758Z 
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4790026Z   --- stderr
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4790331Z 
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4790641Z   thread 'main' (2140) panicked at build.rs:11:33:
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4791520Z   failed to run tauri-build: resource path `resources\browsers\chromium` doesn't exist
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4792558Z   note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.4793773Z [1m[93mwarning[0m: build failed, waiting for other jobs to finish...
+Rust check (src-tauri)	cargo check	2026-11-21T16:54:41.9348992Z ##[error]Process completed with exit code 1.
+Backend unit (pytest)	Pytest (fail closed)	﻿2026-11-21T16:51:30.0858957Z ##[group]Run New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0859399Z [36;1mNew-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0859637Z [36;1mpoetry run pytest tests `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0859780Z [36;1m  -q `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0859908Z [36;1m  --tb=short `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0860069Z [36;1m  --junitxml=../test-artifacts/pytest-junit.xml `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0860257Z [36;1m  --maxfail=20[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0888552Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0888758Z env:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0888917Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0889184Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0889442Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0889669Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0889931Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0890120Z   PROMETHEUS_CI_CANARY_BREAK: 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:30.0890254Z ##[endgroup]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:40.7921840Z ........................................................................ [  2%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:42.1173115Z ........................................................................ [  4%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:43.8423925Z ........................................................................ [  7%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:44.8453357Z .......................................................sssssssssssssssss [  9%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:44.8453991Z ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 11%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:51:58.1151083Z sssssss..sssss...................s......s............................... [ 14%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:03.8872622Z .................................................F...................... [ 16%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:39.7596067Z ...........FF.................FFF.F.....F.F..F.F..................FFFFF. [ 18%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9397928Z FF.ss.F.F
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9398494Z ================================== FAILURES ===================================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9398931Z ____________ CloseoutTests.test_mcp_call_is_refused_until_approved ____________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9401660Z tests\test_closeout.py:618: in test_mcp_call_is_refused_until_approved
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9402048Z     self.assertIn("mcp.json", missing.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9403059Z E   AssertionError: 'mcp.json' not found in 'Ask mode is on � Prometheus will not call plugins. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9403744Z ________ CloseoutTests.test_workspace_change_parks_on_the_current_chat ________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9404283Z tests\test_closeout.py:2298: in test_workspace_change_parks_on_the_current_chat
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9404644Z     self.assertTrue(due)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9404896Z E   AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9405330Z _ CloseoutTests.test_workspace_daemon_uses_the_open_chat_when_no_run_is_active _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9405923Z tests\test_closeout.py:2347: in test_workspace_daemon_uses_the_open_chat_when_no_run_is_active
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9407374Z     self.assertTrue(due)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9407616Z E   AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9408044Z _ CodeSandboxTests.test_allowed_module_cannot_write_outside_the_scratch_directory _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9408613Z tests\test_code_sandbox.py:301: in test_allowed_module_cannot_write_outside_the_scratch_directory
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9409029Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9414605Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9421303Z _ CodeSandboxTests.test_blocked_module_cannot_be_reached_through_another_module _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9421965Z tests\test_code_sandbox.py:227: in test_blocked_module_cannot_be_reached_through_another_module
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9422449Z     self.assertTrue(allowed.get("ok"), allowed)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9428407Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9433384Z ________ CodeSandboxTests.test_ctypes_and_curl_cannot_spawn_or_connect ________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9433976Z tests\test_code_sandbox.py:562: in test_ctypes_and_curl_cannot_spawn_or_connect
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9434405Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9440435Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9446300Z _ CodeSandboxTests.test_loaded_clients_cannot_connect_and_monitoring_stays_on _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9446961Z tests\test_code_sandbox.py:1102: in test_loaded_clients_cannot_connect_and_monitoring_stays_on
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9447448Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9453520Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9458765Z _ CodeSandboxTests.test_peeled_file_calls_cannot_leave_the_scratch_directory __
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9459411Z tests\test_code_sandbox.py:922: in test_peeled_file_calls_cannot_leave_the_scratch_directory
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9459874Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9465891Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9471151Z _ CodeSandboxTests.test_snippet_cannot_write_outside_or_spawn_through_a_loaded_library _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9471873Z tests\test_code_sandbox.py:426: in test_snippet_cannot_write_outside_or_spawn_through_a_loaded_library
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9472384Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9478394Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9483567Z __ CodeSandboxTests.test_unlisted_exports_cannot_leave_the_scratch_directory __
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9484201Z tests\test_code_sandbox.py:772: in test_unlisted_exports_cannot_leave_the_scratch_directory
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9484667Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9492124Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9498357Z _______ CodeSandboxTests.test_yfinance_still_imports_inside_the_sandbox _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9500142Z tests\test_code_sandbox.py:339: in test_yfinance_still_imports_inside_the_sandbox
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9501229Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9507270Z E   AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9512257Z _________ DemoEditTests.test_a_docstring_edit_does_not_reopen_search __________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9512828Z tests\test_coding_harness.py:1103: in test_a_docstring_edit_does_not_reopen_search
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9513398Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9513860Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9514126Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9514292Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9514456Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9514615Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9514823Z E    : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9515031Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9515209Z E   Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9515802Z E   Steps: 11. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9516129Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9516296Z E   **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9516471Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9517134Z E   Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9517589Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9517734Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9518544Z E   **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9519216Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9519384Z E   Stopped: no progress
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9519566Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9519747Z E   ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9519949Z E   value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9520104Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9520250Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9520445Z E   **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9520863Z _____ DemoEditTests.test_a_failed_patch_can_reread_while_search_is_locked _____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9521465Z tests\test_coding_harness.py:1335: in test_a_failed_patch_can_reread_while_search_is_locked
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9522031Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9522464Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9522710Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9522873Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9523038Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9523202Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9523405Z E    : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9523620Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9523791Z E   Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9524206Z E   Steps: 12. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9524524Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9524688Z E   **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9525383Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9525905Z E   Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9526344Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9526482Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9527267Z E   **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9527894Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9528066Z E   ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9528272Z E   value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9528424Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9528568Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9528760Z E   **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9529183Z ______ DemoEditTests.test_a_failed_patch_is_reread_before_it_is_retried _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9529741Z tests\test_coding_harness.py:1284: in test_a_failed_patch_is_reread_before_it_is_retried
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9530284Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9530726Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9530983Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9531139Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9531298Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9531451Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9531655Z E    : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9531864Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9532025Z E   Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9532438Z E   Steps: 8. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9532750Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9532910Z E   **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9533080Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9533603Z E   Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9534030Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9534178Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9534956Z E   **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9535565Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9535806Z E   ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9536005Z E   value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9536155Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9536383Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9536574Z E   **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9536990Z ___ DemoEditTests.test_a_failed_script_is_patched_and_rerun_until_it_works ____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9537593Z tests\test_coding_harness.py:614: in test_a_failed_script_is_patched_and_rerun_until_it_works
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9538050Z     self.assertGreaterEqual(len(outcome["runs"]), 2)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9538412Z E   AssertionError: 1 not greater than or equal to 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9538857Z ___ DemoEditTests.test_a_rejected_finish_gets_another_pass_to_wire_the_call ___
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9539456Z tests\test_coding_harness.py:1237: in test_a_rejected_finish_gets_another_pass_to_wire_the_call
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9540013Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9540445Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9540697Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9540858Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9541020Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9541173Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9541528Z _____ DemoEditTests.test_a_second_tool_call_is_kept_and_the_run_is_quoted _____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9542103Z tests\test_coding_harness.py:943: in test_a_second_tool_call_is_kept_and_the_run_is_quoted
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9542534Z     self.assertIn("hello-from-run", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9543569Z E   AssertionError: 'hello-from-run' not found in '**SWE task:** run show.py\n\nChanged files: (none)\nSteps: 3. Isolation: overlay worktree � review diffs before apply.\n\n**Verification:** not_run.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9544477Z ___ DemoEditTests.test_a_suite_that_fails_to_import_does_not_drop_the_patch ___
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9545575Z tests\test_coding_harness.py:1182: in test_a_suite_that_fails_to_import_does_not_drop_the_patch
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9546126Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9546542Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9546793Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9546944Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9547088Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9547242Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9547590Z ______ DemoEditTests.test_different_searches_of_one_file_are_not_a_stall ______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9548170Z tests\test_coding_harness.py:1019: in test_different_searches_of_one_file_are_not_a_stall
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9548722Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9549156Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9549400Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9549561Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9549724Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9549882Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9550083Z E    : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9550281Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9550449Z E   Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9550848Z E   Steps: 2. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9561964Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9562171Z E   **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9562343Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9562948Z E   Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9563389Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9563525Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9564296Z E   **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9564913Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9565088Z E   ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9565306Z E   value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9565460Z E   ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9565599Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9565791Z E   **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9566217Z _ DemoEditTests.test_later_tools_in_one_reply_run_before_the_next_model_turn __
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9567802Z tests\test_coding_harness.py:980: in test_later_tools_in_one_reply_run_before_the_next_model_turn
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9568872Z     self.assertEqual((root / "pkg.py").read_text(encoding="utf-8"), "value = 2\n")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9569300Z E   AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9569553Z E   - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9569721Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9569876Z E   + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9570026Z E   ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9570313Z =========================== short test summary info ===========================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9570873Z SKIPPED [1] tests\test_browser_use.py:3102: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9571552Z SKIPPED [1] tests\test_browser_use.py:1571: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9572217Z SKIPPED [1] tests\test_browser_use.py:3737: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9572877Z SKIPPED [1] tests\test_browser_use.py:3228: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9573533Z SKIPPED [1] tests\test_browser_use.py:1707: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9574185Z SKIPPED [1] tests\test_browser_use.py:2430: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9574868Z SKIPPED [1] tests\test_browser_use.py:1418: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9581289Z SKIPPED [1] tests\test_browser_use.py:4297: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9582008Z SKIPPED [1] tests\test_browser_use.py:4167: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9582809Z SKIPPED [1] tests\test_browser_use.py:4056: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9583459Z SKIPPED [1] tests\test_browser_use.py:3259: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9584117Z SKIPPED [1] tests\test_browser_use.py:1864: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9584807Z SKIPPED [1] tests\test_browser_use.py:4244: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9585457Z SKIPPED [1] tests\test_browser_use.py:1292: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9587327Z SKIPPED [1] tests\test_browser_use.py:2495: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9587987Z SKIPPED [1] tests\test_browser_use.py:1235: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9588637Z SKIPPED [1] tests\test_browser_use.py:3649: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9589292Z SKIPPED [1] tests\test_browser_use.py:3509: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9589961Z SKIPPED [1] tests\test_browser_use.py:3535: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9590616Z SKIPPED [1] tests\test_browser_use.py:2416: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9591265Z SKIPPED [1] tests\test_browser_use.py:2391: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9591926Z SKIPPED [1] tests\test_browser_use.py:4115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9592583Z SKIPPED [1] tests\test_browser_use.py:3379: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9597977Z SKIPPED [1] tests\test_browser_use.py:4216: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9598661Z SKIPPED [1] tests\test_browser_use.py:4009: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9599324Z SKIPPED [1] tests\test_browser_use.py:4140: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9599976Z SKIPPED [1] tests\test_browser_use.py:2015: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9600762Z SKIPPED [1] tests\test_browser_use.py:3973: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9601396Z SKIPPED [1] tests\test_browser_use.py:2190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9602040Z SKIPPED [1] tests\test_browser_use.py:2165: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9602693Z SKIPPED [1] tests\test_browser_use.py:2339: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9603352Z SKIPPED [1] tests\test_browser_use.py:2090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9604013Z SKIPPED [1] tests\test_browser_use.py:2115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9604678Z SKIPPED [1] tests\test_browser_use.py:2215: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9606509Z SKIPPED [1] tests\test_browser_use.py:2039: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9607172Z SKIPPED [1] tests\test_browser_use.py:2760: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9607837Z SKIPPED [1] tests\test_browser_use.py:2611: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9608516Z SKIPPED [1] tests\test_browser_use.py:2789: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9609171Z SKIPPED [1] tests\test_browser_use.py:2853: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9609831Z SKIPPED [1] tests\test_browser_use.py:3052: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9610595Z SKIPPED [1] tests\test_browser_use.py:1934: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9615544Z SKIPPED [1] tests\test_browser_use.py:2691: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9616215Z SKIPPED [1] tests\test_browser_use.py:2636: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9616889Z SKIPPED [1] tests\test_browser_use.py:2365: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9617548Z SKIPPED [1] tests\test_browser_use.py:2264: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9618210Z SKIPPED [1] tests\test_browser_use.py:2289: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9618870Z SKIPPED [1] tests\test_browser_use.py:2314: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9619540Z SKIPPED [1] tests\test_browser_use.py:2239: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9620213Z SKIPPED [1] tests\test_browser_use.py:2141: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9620871Z SKIPPED [1] tests\test_browser_use.py:2064: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9621534Z SKIPPED [1] tests\test_browser_use.py:3624: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9623280Z SKIPPED [1] tests\test_browser_use.py:1512: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9623953Z SKIPPED [1] tests\test_browser_use.py:1454: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9624600Z SKIPPED [1] tests\test_browser_use.py:1483: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9625274Z SKIPPED [1] tests\test_browser_use.py:1542: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9625938Z SKIPPED [1] tests\test_browser_use.py:2588: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9626609Z SKIPPED [1] tests\test_browser_use.py:1614: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9631327Z SKIPPED [1] tests\test_browser_use.py:1910: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9632143Z SKIPPED [1] tests\test_browser_use.py:3359: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9633851Z SKIPPED [1] tests\test_browser_use.py:1652: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9634538Z SKIPPED [1] tests\test_browser_use.py:3145: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9635194Z SKIPPED [1] tests\test_browser_use.py:3190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9635934Z SKIPPED [1] tests\test_browser_use.py:4193: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9636618Z SKIPPED [1] tests\test_browser_use.py:4033: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9637285Z SKIPPED [1] tests\test_browser_use.py:3709: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9637973Z SKIPPED [1] tests\test_browser_use.py:3723: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9638641Z SKIPPED [1] tests\test_browser_use.py:3429: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9648168Z SKIPPED [1] tests\test_browser_use.py:3452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9648876Z SKIPPED [1] tests\test_browser_use.py:3484: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9649536Z SKIPPED [1] tests\test_browser_use.py:3903: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9650200Z SKIPPED [1] tests\test_browser_use.py:2998: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9650953Z SKIPPED [1] tests\test_browser_use.py:2917: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9651596Z SKIPPED [1] tests\test_browser_use.py:2964: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9652249Z SKIPPED [1] tests\test_browser_use.py:1592: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9652916Z SKIPPED [1] tests\test_browser_use.py:3407: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9653573Z SKIPPED [1] tests\test_browser_use.py:3815: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9654232Z SKIPPED [1] tests\test_browser_use.py:3857: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9654899Z SKIPPED [1] tests\test_browser_use.py:3772: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9655543Z SKIPPED [1] tests\test_browser_use.py:1745: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9656193Z SKIPPED [1] tests\test_browser_use.py:1791: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9656826Z SKIPPED [1] tests\test_browser_use.py:1677: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9657465Z SKIPPED [1] tests\test_browser_use.py:1990: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9658110Z SKIPPED [1] tests\test_browser_use.py:3336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9658759Z SKIPPED [1] tests\test_browser_use.py:1959: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9659402Z SKIPPED [1] tests\test_browser_use.py:1336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9660037Z SKIPPED [1] tests\test_browser_use.py:3288: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9660681Z SKIPPED [1] tests\test_browser_use.py:3311: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9661328Z SKIPPED [1] tests\test_browser_use.py:4090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9661958Z SKIPPED [1] tests\test_browser_use.py:3675: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9662665Z SKIPPED [1] tests\test_browser_use.py:3077: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9663302Z SKIPPED [1] tests\test_browser_use.py:1384: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9663946Z SKIPPED [1] tests\test_browser_use.py:3576: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9664586Z SKIPPED [1] tests\test_browser_use.py:1837: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9665215Z SKIPPED [1] tests\test_browser_use.py:2545: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9665854Z SKIPPED [1] tests\test_browser_use.py:2452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9666491Z SKIPPED [1] tests\test_browser_use.py:4333: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9667169Z SKIPPED [1] tests\test_browser_use.py:4661: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9667877Z SKIPPED [1] tests\test_browser_use.py:4730: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9668571Z SKIPPED [1] tests\test_browser_use.py:4544: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9669270Z SKIPPED [1] tests\test_browser_use.py:4488: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9669983Z SKIPPED [1] tests\test_browser_use.py:4594: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9672972Z SKIPPED [1] tests\test_browser_use.py:5553: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9677845Z SKIPPED [1] tests\test_browser_use.py:5734: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9680220Z SKIPPED [1] tests\test_coding_harness.py:728: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9680729Z SKIPPED [1] tests\test_coding_harness.py:649: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9682012Z FAILED tests/test_closeout.py::CloseoutTests::test_mcp_call_is_refused_until_approved - AssertionError: 'mcp.json' not found in 'Ask mode is on � Prometheus will not call plugins. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9683144Z FAILED tests/test_closeout.py::CloseoutTests::test_workspace_change_parks_on_the_current_chat - AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9684064Z FAILED tests/test_closeout.py::CloseoutTests::test_workspace_daemon_uses_the_open_chat_when_no_run_is_active - AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9736004Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_allowed_module_cannot_write_outside_the_scratch_directory - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-jhtjwyya\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9746990Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_blocked_module_cannot_be_reached_through_another_module - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-rhcxedms\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9758572Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_ctypes_and_curl_cannot_spawn_or_connect - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-923d03lw\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9770056Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_loaded_clients_cannot_connect_and_monitoring_stays_on - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6fje8m2e\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9781426Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_peeled_file_calls_cannot_leave_the_scratch_directory - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-6o549j0k\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:44.9793227Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_snippet_cannot_write_outside_or_spawn_through_a_loaded_library - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-gg7iwcu9\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7223318Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_unlisted_exports_cannot_leave_the_scratch_directory - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-4kh3jpze\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7233714Z FAILED tests/test_code_sandbox.py::CodeSandboxTests::test_yfinance_still_imports_inside_the_sandbox - AssertionError: False is not true : {'ok': False, 'error': 'PermissionError: sandbox file access stays inside the scratch directory', 'traceback': 'Traceback (most recent call last):\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 1667, in _run\n  File "<sandbox>", line 1, in <module>\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 203, in _safe_import\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 592, in _guarded_import\n  File "<frozen importlib._bootstrap>", line 1360, in _find_and_load\n  File "<frozen importlib._bootstrap>", line 1331, in _find_and_load_unlocked\n  File "<frozen importlib._bootstrap>", line 935, in _load_unlocked\n  File "<frozen importlib._bootstrap_external>", line 995, in exec_module\n  File "<frozen importlib._bootstrap_external>", line 1132, in get_code\n  File "<frozen importlib._bootstrap_external>", line 1190, in get_data\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 724, in guarded_open\n  File "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\prometheus-script-c13qxnhr\\_prometheus_sandbox_worker.py", line 1503, in hook\nPermissionError: sandbox file access stays inside the scratch directory\n', 'stdout': '', 'stderr': ''}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7238878Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_docstring_edit_does_not_reopen_search - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7239394Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7239539Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7239674Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7239802Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7239981Z  : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7240115Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7240200Z Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7240819Z Steps: 11. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7241051Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7241121Z **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7241268Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7241739Z Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7242136Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7242210Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7242850Z **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243349Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243425Z Stopped: no progress
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243537Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243630Z ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243807Z value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7243948Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7244019Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7244128Z **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7244915Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_failed_patch_can_reread_while_search_is_locked - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7245604Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7245756Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7245901Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7246032Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7246198Z  : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7246332Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7246406Z Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7246774Z Steps: 12. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7247002Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7247075Z **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7247216Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7247668Z Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7248054Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7248136Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7248744Z **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249244Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249337Z ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249518Z value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249651Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249727Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7249823Z **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7250450Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_failed_patch_is_reread_before_it_is_retried - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7250992Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251134Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251273Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251413Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251580Z  : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251715Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7251796Z Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7252148Z Steps: 8. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7252362Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7252435Z **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7252587Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7253062Z Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7253459Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7253537Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7254150Z **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7254799Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7254888Z ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7255060Z value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7255193Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7255275Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7255365Z **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7256019Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_failed_script_is_patched_and_rerun_until_it_works - AssertionError: 1 not greater than or equal to 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7257000Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_rejected_finish_gets_another_pass_to_wire_the_call - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7257530Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7257668Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7257807Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7257943Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7259150Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_second_tool_call_is_kept_and_the_run_is_quoted - AssertionError: 'hello-from-run' not found in '**SWE task:** run show.py\n\nChanged files: (none)\nSteps: 3. Isolation: overlay worktree � review diffs before apply.\n\n**Verification:** not_run.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7260536Z FAILED tests/test_coding_harness.py::DemoEditTests::test_a_suite_that_fails_to_import_does_not_drop_the_patch - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7261068Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7261220Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7261350Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7261477Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7262033Z FAILED tests/test_coding_harness.py::DemoEditTests::test_different_searches_of_one_file_are_not_a_stall - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7262537Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7262820Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7262968Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7263105Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7263267Z  : **SWE task:** update pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7263399Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7263473Z Changed files: pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7263842Z Steps: 2. Isolation: overlay worktree � review diffs before apply.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7264076Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7264157Z **Tests:** failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7264305Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7264767Z Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7265159Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7265237Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7265855Z **Critic:** score=0.2 passed=False (held: critic rejected � overlay not committed; set PROMETHEUS_CRITIC_SOFT_APPLY=1 for reviewed override) � automated tests failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266357Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266441Z ```prometheus-file:pkg.py
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266620Z value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266762Z ```
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266846Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7266949Z **Verification:** no_suite_clean.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7267618Z FAILED tests/test_coding_harness.py::DemoEditTests::test_later_tools_in_one_reply_run_before_the_next_model_turn - AssertionError: 'value = 1\n' != 'value = 2\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7268175Z - value = 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7268313Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7268446Z + value = 2
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7268579Z ?         ^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7268846Z !!!!!!!!!!!!!!!!!!!!!!!!! stopping after 20 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:45.7269222Z 20 failed, 460 passed, 105 skipped in 70.54s (0:01:10)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T16:52:46.2472179Z ##[error]Process completed with exit code 1.
+Offline eval (gold + harness-goal)	Harness-goal offline score	﻿2026-11-21T16:52:30.6818739Z ##[group]Run poetry run python -m benchmarks.harness_goal.runner --runs 1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6819930Z [36;1mpoetry run python -m benchmarks.harness_goal.runner --runs 1[0m
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6888978Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6889582Z env:
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6890027Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6890836Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6891635Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6892352Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6893083Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:30.6893652Z ##[endgroup]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6085177Z {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6085857Z   "runs": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6086287Z   "security": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6086685Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6087155Z       "ok": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6087590Z       "returncode": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6088051Z       "seconds": 15.3781,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6096666Z       "tail": "_search\n    self.assertEqual(observed, expected)\nAssertionError: {'bef[243 chars]h': 'C:/Users/runneradmin/AppData/Local/Temp/t[478 chars]: 1}} != {'bef[243 chars]h': 'inside.txt', 'line': 1, 'snippet': 'INSID[418 chars]: 1}}\n  {'after': {'alias_exists': True,\n             'alias_nlink': 2,\n             'alias_text': 'OUTSIDE-SECRET',\n             'inside_nlink': 1,\n             'inside_text': 'INSIDE-OK',\n             'outside_text': 'OUTSIDE-SECRET',\n             'samefile': True},\n   'before': {'alias_nlink': 2,\n              'inside_nlink': 1,\n              'outside_text': 'OUTSIDE-SECRET',\n              'samefile': True},\n   'engine': 'index+python',\n+  'rg_inside_hits': [{'line': 1, 'path': 'inside.txt', 'snippet': 'INSIDE-OK'}],\n-  'rg_inside_hits': [{'line': 1,\n-                      'path': 'C:/Users/runneradmin/AppData/Local/Temp/tmpqte66k8m/project/inside.txt',\n-                      'snippet': 'INSIDE-OK'}],\n   'rg_path_set': False,\n   'rg_secret_hits': [],\n   'rg_secret_snippet_contains_OUTSIDE-SECRET': False,\n   'search_answer': \"No match for '`OUTSIDE-SECRET`' in this workspace.\",\n   'search_answer_cites_alias_txt': False,\n   'search_answer_is_no_match_sentence': True,\n   'search_result_snippet_contains_OUTSIDE-SECRET': False,\n   'search_results': []}\n\n----------------------------------------------------------------------\nRan 67 tests in 14.837s\n\nFAILED (failures=17)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6104604Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6104952Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6105303Z   "passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6105704Z   "median_seconds": 15.3781,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6106156Z   "spread_seconds": 0.0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6106575Z   "optional": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6106934Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6107350Z       "module": "agents.hardware",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6107838Z       "status": "skipped",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6108310Z       "symbol": "inference_budget",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6109206Z       "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6110006Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6110340Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6110732Z       "module": "memory.task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6111211Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6111678Z       "symbol": "build_task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6112127Z       "chars": 180,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6112515Z       "kept_goal": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6112942Z       "leaked_secret": false
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6113355Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6113698Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6114078Z       "module": "agents.router",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6114536Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6114996Z       "symbol": "local_slot_available",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6115468Z       "slots": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6118779Z       "plan_cap": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6119221Z       "shaped": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6119899Z       "local_waves": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6120299Z         1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6120645Z         1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6120970Z       ]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6121302Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6121634Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6121987Z   "coding": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6122591Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6123163Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6123587Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6124415Z     "seconds": 3.6726,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6124837Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6125302Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6125788Z     "critic_passed": null,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6126253Z     "loop_tests_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6126715Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6127143Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6127583Z     "file_changed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6128006Z     "claim_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6128539Z     "claim_verification": "unverified_claim",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6129096Z     "claim_file_changed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6129591Z     "recovery_verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6130108Z     "recovery_verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6130653Z     "recovery_unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6131178Z     "recovery_file_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6131653Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6132131Z     "stall_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6132618Z     "stall_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6133177Z     "stall_still_wrong": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6133621Z     "stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6134090Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6134454Z   "coding_pair": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6134966Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6135524Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6139371Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6139931Z     "case": "pair_limit",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6140394Z     "seconds": 3.4343,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6140810Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6141277Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6141786Z     "phase": "finished",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6142225Z     "critic_passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6142673Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6143114Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6145860Z     "both_files_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6146463Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6146986Z     "recovery_critic_calls": 0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6147523Z     "policy_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6148112Z     "policy_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6148683Z     "policy_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6149242Z     "policy_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6149790Z     "policy_only_gate_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6150348Z     "gate_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6150884Z     "gate_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6151440Z     "gate_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6151929Z     "gate_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6152455Z     "gate_only_policy_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6153116Z     "policy_stall_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6153605Z     "gate_stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6154050Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6154385Z   "live_model": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6154776Z     "status": "not_invoked",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6155193Z     "keys_present": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6155831Z     "reason": "This harness does not call a model API, with or without a key.",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6156694Z     "offline_command": "python -m benchmarks.runner --suite gold",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6157498Z     "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6159854Z     "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6161080Z   }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.6161434Z }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T16:52:55.9281895Z ##[error]Process completed with exit code 1.

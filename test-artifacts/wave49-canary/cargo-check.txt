@@ -1,0 +1,8 @@
+﻿cmd.exe :     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.39s
+At D:\JARVIS\docs\release\g6_actions_local_canary.ps1:103 char:25
++ ... $combined = & $cmdExe /d /c "cd /d `"$WorkingDirectory`" && $quotedEx ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (    Finished `d...get(s) in 0.39s:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+

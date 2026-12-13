@@ -1,0 +1,14 @@
+{
+    "desktop_armed":  "poetry : Creating virtualenv prometheus-backend-9YLhkkdJ-py3.14 in \r\nC:\\Users\\007sh\\AppData\\Local\\Temp\\cursor-sandbox-cache\\11a9fda2c7c28f9e6d0dfac4c96a30eb\\poetry\\virtualenvs\r\nAt line:19 char:24\r\n+ ... op_armed = (poetry run python -c \"from agents import hitl; print(hitl ...\r\n+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + CategoryInfo          : NotSpecified: (Creating virtua...try\\virtualenvs:String) [], RemoteException\r\n    + FullyQualifiedErrorId : NativeCommandError\r\n \r\nTraceback (most recent call last):\r\n  File \"\u003cstring\u003e\", line 1, in \u003cmodule\u003e\r\n    from agents import hitl; print(hitl.is_desktop_armed())\r\n    ^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"D:\\JARVIS\\backend\\agents\\hitl.py\", line 22, in \u003cmodule\u003e\r\n    from config import data_root, get_autonomy_level, is_desktop_armed, set_desktop_armed\r\n  File \"D:\\JARVIS\\backend\\config.py\", line 15, in \u003cmodule\u003e\r\n    import yaml\r\nModuleNotFoundError: No module named \u0027yaml\u0027",
+    "google_user_data":  true,
+    "google_appdata":  true,
+    "user_secrets":  [
+                         "prometheus-api-token"
+                     ],
+    "app_secrets":  [
+                        "prometheus-api-token"
+                    ],
+    "x64_setup":  [
+
+                  ]
+}

@@ -1,0 +1,27 @@
+﻿cmd.exe : npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help 
+npmrc` for supported config options.
+At D:\JARVIS\docs\release\g6_actions_local_canary.ps1:103 char:25
++ ... $combined = & $cmdExe /d /c "cd /d `"$WorkingDirectory`" && $quotedEx ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm warn Unknow...config options.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+> web@0.2.0 lint
+> eslint .
+
+
+D:\JARVIS\frontend\src\App.jsx
+  3595:6  warning  React Hook useEffect has a missing dependency: 'setFilePreview'. Either include it or remove the dependency array          react-hooks/exhaustive-deps
+  3917:6  warning  React Hook useCallback has a missing dependency: 'setFilePreview'. Either include it or remove the dependency array        react-hooks/exhaustive-deps
+  3942:6  warning  React Hook useCallback has a missing dependency: 'setFilePreview'. Either include it or remove the dependency array        react-hooks/exhaustive-deps
+  4080:5  warning  React Hook useCallback has a missing dependency: 'setFilePreview'. Either include it or remove the dependency array        react-hooks/exhaustive-deps
+  4097:6  warning  React Hook useEffect has a missing dependency: 'setPanel'. Either include it or remove the dependency array                react-hooks/exhaustive-deps
+  4712:6  warning  React Hook useEffect has a missing dependency: 'refreshCleanEditorTabs'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+D:\JARVIS\frontend\src\workspaceReviewData.js
+  44:6  warning  React Hook useEffect has a missing dependency: 'session.files'. Either include it or remove the dependency array  react-hooks/exhaustive-deps
+
+✖ 7 problems (0 errors, 7 warnings)
+
+

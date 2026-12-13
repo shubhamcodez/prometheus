@@ -100,6 +100,15 @@ def _save_state(payload: dict[str, Any]) -> None:
 
 def _remember_memory_revision(before_memory: str, before_facts: list[dict[str, Any]]) -> None:
     path = _revision_path()
+    ont_claims: list[dict[str, Any]] = []
+    try:
+        from ontology.store import get_ontology_store
+
+        ont = get_ontology_store()
+        if ont.path.is_file():
+            ont_claims = ont.snapshot_claims()
+    except Exception:
+        ont_claims = []
     row = {
         "at": time.time(),
         "memory": before_memory,
@@ -107,6 +116,7 @@ def _remember_memory_revision(before_memory: str, before_facts: list[dict[str, A
             {"id": item.get("id"), "text": item.get("text") or "", "key": item.get("key") or ""}
             for item in before_facts
         ],
+        "ontology_claims": ont_claims,
     }
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -191,6 +201,15 @@ def revert_last_dream() -> dict[str, Any]:
             store.delete(fid)
             store.add_fact(text, key=key, source="dream_revert")
     write_identity(memory=memory_text)
+    if "ontology_claims" in item and isinstance(item.get("ontology_claims"), list):
+        try:
+            from ontology.store import get_ontology_store
+
+            ont = get_ontology_store()
+            if ont.path.is_file() or item["ontology_claims"]:
+                ont.restore_claims_snapshot(item["ontology_claims"])
+        except Exception:
+            pass
     try:
         with path.open("r+b") as handle:
             handle.truncate(start)
@@ -286,6 +305,7 @@ def _run_dream_inner(settings: dict[str, Any], *, now: datetime) -> dict[str, An
         proposal,
         memory_before=memory_before,
         facts_before=facts_before,
+        session_ids=[str(s.get("id") or "") for s in sessions if s.get("id")],
     )
     out = {
         "ok": bool(applied.get("ok")),
@@ -571,6 +591,7 @@ def apply_dream(
     *,
     memory_before: str,
     facts_before: list[dict[str, Any]],
+    session_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Apply a proposal with one revision snapshot."""
     adds = list(proposal.get("add_facts") or [])[:_FACT_ADD_MAX]
@@ -606,8 +627,17 @@ def apply_dream(
         before_text = next((str(item.get("text") or "") for item in facts_before if str(item.get("id")) == fid), "")
         if store.delete(fid):
             removed_texts.append(before_text or fid)
+            try:
+                from ontology.store import get_ontology_store
+
+                ont = get_ontology_store()
+                if ont.path.is_file():
+                    ont.retract_claims_for_chunk(fid, tombstone=False)
+            except Exception:
+                pass
 
     added_texts: list[str] = []
+    added_ids: list[str] = []
     for row in adds:
         text = str(row.get("text") or "").strip()
         key = str(row.get("key") or "").strip()
@@ -620,11 +650,40 @@ def apply_dream(
         created = store.add_fact(text, key=key, source="dream", confidence=0.7)
         if created:
             added_texts.append(text)
+            if isinstance(created, dict) and created.get("id"):
+                added_ids.append(str(created["id"]))
+                try:
+                    from ontology.memory_graph import sync_fact_to_ontology
+
+                    # Sync explicitly even when FakeStore is used in tests.
+                    sync_fact_to_ontology(
+                        text=text,
+                        key=key,
+                        chunk_id=str(created["id"]),
+                        source="dream",
+                        confidence=0.7,
+                        memory_store=store if hasattr(store, "_chunks") else None,
+                    )
+                except Exception:
+                    pass
 
     memory_rewritten = False
     if memory_md and memory_md != memory_before.strip():
         write_identity(memory=memory_md)
         memory_rewritten = True
+
+    if session_ids or added_ids:
+        try:
+            from ontology.provenance import record_dream_provenance
+
+            record_dream_provenance(
+                str(int(time.time() * 1000)),
+                session_ids=session_ids or [],
+                added_fact_ids=added_ids,
+                memory_rewritten=memory_rewritten,
+            )
+        except Exception:
+            pass
 
     summary = str(proposal.get("summary") or "").strip()
     if not summary:

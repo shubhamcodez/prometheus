@@ -11,9 +11,9 @@ attestation_note: >
 must_expand_via_runtime_introspection: false
 g0_status: launch_critical_closed_static_introspection_ok_dynamic_meta_unknown
 counts:
-  total: 331
+  total: 332
   surface_attested: 60
-  family_default: 269
+  family_default: 270
   explicit_unknown: 2
   unknown_owner: 2
   launch_critical: 26
@@ -959,6 +959,21 @@ surfaces:
   entrypoint: GET /memory/map
   source_path: backend/main.py
   source_line: 3285
+  source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
+  owner: memory-privacy
+  current_policy: authenticated_read_only
+  effect_class: pure_read
+  requires_approval: none
+  attestation: family_default
+  migration_outcome: inventoried_0.2.0
+  status: family_default
+  test_ids:
+  - tests.test_memory_bank
+- surface_id: http.get.memory.ontology
+  family: http
+  entrypoint: GET /memory/ontology
+  source_path: backend/main.py
+  source_line: 4018
   source_commit: e0ef7f39b3044726a1cd1e79b3c22f968d2ddb93
   owner: memory-privacy
   current_policy: authenticated_read_only

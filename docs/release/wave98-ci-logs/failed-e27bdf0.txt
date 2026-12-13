@@ -1,0 +1,391 @@
+﻿Backend unit (pytest)	Pytest (fail closed)	﻿2026-11-21T17:00:34.9754112Z ##[group]Run New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9754825Z [36;1mNew-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9755267Z [36;1mpoetry run pytest tests `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9755497Z [36;1m  -q `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9755677Z [36;1m  --tb=short `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9755945Z [36;1m  --junitxml=../test-artifacts/pytest-junit.xml `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9756249Z [36;1m  --maxfail=20[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9796774Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9797110Z env:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9797363Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9797827Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9798290Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9798686Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9799104Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9799416Z   PROMETHEUS_CI_CANARY_BREAK: 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:34.9799625Z ##[endgroup]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:50.0464520Z ........................................................................ [  2%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:52.0276502Z ........................................................................ [  4%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:54.3355783Z ........................................................................ [  7%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:55.7833791Z .......................................................sssssssssssssssss [  9%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:00:55.8445573Z ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 11%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:01:02.4799793Z sssssss..sssss...................s......s............................... [ 14%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:01:09.7294128Z ........................................................................ [ 16%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:02:55.8133049Z ...........F............................................................ [ 18%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:24.7681971Z ...ss.......Fs....FFFFFFF.....F....F...FFF..............F............F.F [ 21%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6651681Z .............F.............................F.F
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6653845Z ================================== FAILURES ===================================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6654749Z ________ CloseoutTests.test_workspace_change_parks_on_the_current_chat ________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6655762Z tests\test_closeout.py:2302: in test_workspace_change_parks_on_the_current_chat
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6656422Z     self.assertTrue(due)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6656852Z E   AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6657558Z _____________ DemoEditTests.test_repo_tests_use_the_project_venv ______________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6658519Z tests\test_coding_harness.py:915: in test_repo_tests_use_the_project_venv
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6659376Z     self.assertEqual(seen["cmd"][0], str(scripts / "python.exe"))
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6660779Z E   AssertionError: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpexi[29 chars].exe' != 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpexi755[26 chars].exe'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6662196Z E   - C:\Users\runneradmin\AppData\Local\Temp\tmpexi755d_\.venv\Scripts\python.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6662882Z E   ?          ^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6663539Z E   + C:\Users\RUNNER~1\AppData\Local\Temp\tmpexi755d_\.venv\Scripts\python.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6664159Z E   ?          ^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6664821Z _______ CodingScopeTests.test_desktop_phrase_does_not_authorize_a_write _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6665810Z tests\test_coding_scope.py:102: in test_desktop_phrase_does_not_authorize_a_write
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6666644Z     self.assertIn("open folder", named.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6668570Z E   AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6672200Z _ CodingScopeTests.test_named_absolute_and_dotdot_leave_outside_bytes_unchanged _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6673397Z tests\test_coding_scope.py:290: in test_named_absolute_and_dotdot_leave_outside_bytes_unchanged
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6674361Z     self.assertIn("open folder", written.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6675878Z E   AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6677317Z _ CodingScopeTests.test_named_outside_is_authorized_only_when_the_sandbox_freeze_is_off _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6678678Z tests\test_coding_scope.py:325: in test_named_outside_is_authorized_only_when_the_sandbox_freeze_is_off
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6679591Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6682954Z E   AssertionError: False is not true : {'ok': False, 'blocked': True, 'kind': 'workspace_write', 'effect_class': 'local_write', 'error': 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.', 'gateway': True, 'run_mode': 'ask', 'source': 'workspace_io.write_file', 'path': 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpw9b9n8hd\\elsewhere\\report.txt'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6685707Z _________ CodingScopeTests.test_named_path_does_not_authorize_a_write _________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6686730Z tests\test_coding_scope.py:81: in test_named_path_does_not_authorize_a_write
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6687546Z     self.assertIn("open folder", result.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6689005Z E   AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6690319Z _______________ CodingScopeTests.test_outside_write_is_refused ________________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6691220Z tests\test_coding_scope.py:59: in test_outside_write_is_refused
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6691952Z     self.assertIn("open folder", result.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6693440Z E   AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6694910Z _______ CodingScopeTests.test_parent_folder_does_not_authorize_a_write ________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6696201Z tests\test_coding_scope.py:128: in test_parent_folder_does_not_authorize_a_write
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6697037Z     self.assertIn("open folder", result.get("error") or "")
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6698495Z E   AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6699833Z __________ CodingScopeTests.test_relative_write_stays_in_the_folder ___________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6700828Z tests\test_coding_scope.py:40: in test_relative_write_stays_in_the_folder
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6701555Z     self.assertTrue(result.get("ok"), result)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6704327Z E   AssertionError: False is not true : {'ok': False, 'blocked': True, 'kind': 'workspace_write', 'effect_class': 'local_write', 'error': 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.', 'gateway': True, 'run_mode': 'ask', 'source': 'workspace_io.write_file', 'path': 'pkg/hello.py'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6706700Z __ CodingScopeTests.test_shell_uses_the_folder_and_refuses_an_outside_write ___
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6707810Z tests\test_coding_scope.py:183: in test_shell_uses_the_folder_and_refuses_an_outside_write
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6708648Z     self.assertEqual(seen.get("cwd"), str(root))
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6709978Z E   AssertionError: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpsyd24crx\\proj' != 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpsyd24crx\\proj'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6711267Z E   - C:\Users\runneradmin\AppData\Local\Temp\tmpsyd24crx\proj
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6711855Z E   ?          ^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6712446Z E   + C:\Users\RUNNER~1\AppData\Local\Temp\tmpsyd24crx\proj
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6712991Z E   ?          ^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6713702Z ___ ScriptCommandTests.test_a_failed_job_assignment_does_not_run_the_child ____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6715913Z tests\test_coding_v2_commands.py:56: in test_a_failed_job_assignment_does_not_run_the_child
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6716820Z     self.assertIn(result.status, ("blocked", "failed"))
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6717622Z E   AssertionError: 'completed' not found in ('blocked', 'failed')
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6718602Z _ ScriptCommandTests.test_a_script_inside_the_workspace_reports_its_exit_code _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6719769Z tests\test_coding_v2_commands.py:79: in test_a_script_inside_the_workspace_reports_its_exit_code
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6720615Z     self.assertEqual(result.exit_code, 0)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6721119Z E   AssertionError: -1 != 0
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6721883Z ______ ScriptCommandTests.test_ask_runs_a_script_and_does_not_repair_it _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6722967Z tests\test_coding_v2_commands.py:126: in test_ask_runs_a_script_and_does_not_repair_it
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6723748Z     self.assertIn("NameError", reply)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6726474Z E   AssertionError: 'NameError' not found in '`train_check.py` failed: Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.\n\n```\nAsk mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.\n```'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6728784Z _______ ScriptCommandTests.test_swe_run_file_stays_inside_the_workspace _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6729861Z tests\test_coding_v2_commands.py:95: in test_swe_run_file_stays_inside_the_workspace
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6730681Z     self.assertEqual(ran.get("returncode"), 0, ran)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6733927Z E   AssertionError: -1 != 0 : {'ok': False, 'returncode': -1, 'stdout': '', 'stderr': 'Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.', 'error': 'Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.', 'path': 'ok.py', 'display': 'ok.py', 'status': 'completed'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6736563Z _________ OrchestratorTests.test_max_repairs_stops_the_second_repair __________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6737644Z tests\test_coding_v2_orchestrator.py:283: in test_max_repairs_stops_the_second_repair
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6738725Z     self.assertEqual(len(result.get("repairs") or []), 1)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6739297Z E   AssertionError: 0 != 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6740007Z _______________ P0CatalogTests.test_P10_outbound_tcp_is_denied ________________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6740915Z tests\test_coding_v2_p0.py:426: in test_P10_outbound_tcp_is_denied
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6741583Z     self.assertIn("blocked", ran.stdout)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6742167Z E   AssertionError: 'blocked' not found in ''
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6742984Z __________ P0CatalogTests.test_P12_an_unarmed_sandbox_does_not_start __________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6743958Z tests\test_coding_v2_p0.py:441: in test_P12_an_unarmed_sandbox_does_not_start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6744726Z     self.assertEqual(ran.status, "blocked", ran)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6745339Z E   AssertionError: 'completed' != 'blocked'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6745816Z E   - completed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6746128Z E   + blocked
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6749019Z E    : schema_version=1 status='completed' cwd='C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpqu042qjy\\repo' rel_path='escape.py' argv=['escape.py'] timeout_sec=15.0 exit_code=-1 stdout='' stderr='Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.' failure_category='spawn_failure'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6751530Z _______ P0CatalogTests.test_sandbox_enforced_off_does_not_start_a_child _______
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6752581Z tests\test_coding_v2_p0.py:353: in test_sandbox_enforced_off_does_not_start_a_child
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6753387Z     self.assertEqual(ran.status, "blocked", ran)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6754061Z E   AssertionError: 'completed' != 'blocked'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6754531Z E   - completed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6755031Z E   + blocked
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6757856Z E    : schema_version=1 status='completed' cwd='C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpkgs4rku_\\repo' rel_path='escape.py' argv=['escape.py'] timeout_sec=15.0 exit_code=-1 stdout='' stderr='Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.' failure_category='spawn_failure'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6760333Z __________ VerifyCases.test_V02_a_new_failure_rejects_the_candidate ___________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6761337Z tests\test_coding_v2_rvof.py:182: in test_V02_a_new_failure_rejects_the_candidate
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6762225Z     self.assertEqual(report.status, "failed", report.notes)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6762875Z E   AssertionError: 'passed' != 'failed'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6763318Z E   - passed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6763694Z E   + failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6807541Z E    : ['No new regression.', 'pre-existing: exit:-1']
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6808519Z ____ VerifyCases.test_V06_an_unsynchronized_increment_is_a_new_regression _____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6809656Z tests\test_coding_v2_rvof.py:262: in test_V06_an_unsynchronized_increment_is_a_new_regression
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6810589Z     self.assertEqual(report.status, "failed", report.notes)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6811454Z E   AssertionError: 'passed' != 'failed'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6811917Z E   - passed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6812213Z E   + failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6812936Z E    : ['No new regression.', 'pre-existing: exit:-1']
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6813954Z =========================== short test summary info ===========================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6814961Z SKIPPED [1] tests\test_browser_use.py:3102: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6816226Z SKIPPED [1] tests\test_browser_use.py:1571: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6817449Z SKIPPED [1] tests\test_browser_use.py:3737: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6818619Z SKIPPED [1] tests\test_browser_use.py:3228: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6819815Z SKIPPED [1] tests\test_browser_use.py:1707: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6822154Z SKIPPED [1] tests\test_browser_use.py:2430: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6823307Z SKIPPED [1] tests\test_browser_use.py:1418: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6824442Z SKIPPED [1] tests\test_browser_use.py:4297: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6825589Z SKIPPED [1] tests\test_browser_use.py:4167: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6826680Z SKIPPED [1] tests\test_browser_use.py:4056: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6827765Z SKIPPED [1] tests\test_browser_use.py:3259: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6828852Z SKIPPED [1] tests\test_browser_use.py:1864: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6829938Z SKIPPED [1] tests\test_browser_use.py:4244: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6831044Z SKIPPED [1] tests\test_browser_use.py:1292: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6832144Z SKIPPED [1] tests\test_browser_use.py:2495: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6833247Z SKIPPED [1] tests\test_browser_use.py:1235: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6834335Z SKIPPED [1] tests\test_browser_use.py:3649: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6835435Z SKIPPED [1] tests\test_browser_use.py:3509: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6836559Z SKIPPED [1] tests\test_browser_use.py:3535: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6837790Z SKIPPED [1] tests\test_browser_use.py:2416: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6838889Z SKIPPED [1] tests\test_browser_use.py:2391: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6839990Z SKIPPED [1] tests\test_browser_use.py:4115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6841106Z SKIPPED [1] tests\test_browser_use.py:3379: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6842225Z SKIPPED [1] tests\test_browser_use.py:4216: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6843329Z SKIPPED [1] tests\test_browser_use.py:4009: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6844417Z SKIPPED [1] tests\test_browser_use.py:4140: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6845479Z SKIPPED [1] tests\test_browser_use.py:2015: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6846560Z SKIPPED [1] tests\test_browser_use.py:3973: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6847639Z SKIPPED [1] tests\test_browser_use.py:2190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6848696Z SKIPPED [1] tests\test_browser_use.py:2165: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6849778Z SKIPPED [1] tests\test_browser_use.py:2339: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6850899Z SKIPPED [1] tests\test_browser_use.py:2090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6851968Z SKIPPED [1] tests\test_browser_use.py:2115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6853053Z SKIPPED [1] tests\test_browser_use.py:2215: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6854168Z SKIPPED [1] tests\test_browser_use.py:2039: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6855249Z SKIPPED [1] tests\test_browser_use.py:2760: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6856459Z SKIPPED [1] tests\test_browser_use.py:2611: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6857519Z SKIPPED [1] tests\test_browser_use.py:2789: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6858603Z SKIPPED [1] tests\test_browser_use.py:2853: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6859703Z SKIPPED [1] tests\test_browser_use.py:3052: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6860778Z SKIPPED [1] tests\test_browser_use.py:1934: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6861884Z SKIPPED [1] tests\test_browser_use.py:2691: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6862986Z SKIPPED [1] tests\test_browser_use.py:2636: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6864064Z SKIPPED [1] tests\test_browser_use.py:2365: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6865167Z SKIPPED [1] tests\test_browser_use.py:2264: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6866236Z SKIPPED [1] tests\test_browser_use.py:2289: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6867303Z SKIPPED [1] tests\test_browser_use.py:2314: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6868375Z SKIPPED [1] tests\test_browser_use.py:2239: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6869433Z SKIPPED [1] tests\test_browser_use.py:2141: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6870526Z SKIPPED [1] tests\test_browser_use.py:2064: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6872587Z SKIPPED [1] tests\test_browser_use.py:3624: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6873699Z SKIPPED [1] tests\test_browser_use.py:1512: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6874815Z SKIPPED [1] tests\test_browser_use.py:1454: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6875907Z SKIPPED [1] tests\test_browser_use.py:1483: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6876991Z SKIPPED [1] tests\test_browser_use.py:1542: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6878065Z SKIPPED [1] tests\test_browser_use.py:2588: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6879230Z SKIPPED [1] tests\test_browser_use.py:1614: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6880292Z SKIPPED [1] tests\test_browser_use.py:1910: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6881437Z SKIPPED [1] tests\test_browser_use.py:3359: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6882526Z SKIPPED [1] tests\test_browser_use.py:1652: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6883606Z SKIPPED [1] tests\test_browser_use.py:3145: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6884704Z SKIPPED [1] tests\test_browser_use.py:3190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6885795Z SKIPPED [1] tests\test_browser_use.py:4193: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6886896Z SKIPPED [1] tests\test_browser_use.py:4033: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6887976Z SKIPPED [1] tests\test_browser_use.py:3709: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6889065Z SKIPPED [1] tests\test_browser_use.py:3723: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6890143Z SKIPPED [1] tests\test_browser_use.py:3429: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6891399Z SKIPPED [1] tests\test_browser_use.py:3452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6892501Z SKIPPED [1] tests\test_browser_use.py:3484: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6893591Z SKIPPED [1] tests\test_browser_use.py:3903: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6894670Z SKIPPED [1] tests\test_browser_use.py:2998: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6895762Z SKIPPED [1] tests\test_browser_use.py:2917: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6896851Z SKIPPED [1] tests\test_browser_use.py:2964: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6897937Z SKIPPED [1] tests\test_browser_use.py:1592: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6899015Z SKIPPED [1] tests\test_browser_use.py:3407: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6900130Z SKIPPED [1] tests\test_browser_use.py:3815: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6901215Z SKIPPED [1] tests\test_browser_use.py:3857: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6902304Z SKIPPED [1] tests\test_browser_use.py:3772: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6903412Z SKIPPED [1] tests\test_browser_use.py:1745: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6904495Z SKIPPED [1] tests\test_browser_use.py:1791: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6905589Z SKIPPED [1] tests\test_browser_use.py:1677: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6906823Z SKIPPED [1] tests\test_browser_use.py:1990: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6907923Z SKIPPED [1] tests\test_browser_use.py:3336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6908968Z SKIPPED [1] tests\test_browser_use.py:1959: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6910065Z SKIPPED [1] tests\test_browser_use.py:1336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6911153Z SKIPPED [1] tests\test_browser_use.py:3288: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6912252Z SKIPPED [1] tests\test_browser_use.py:3311: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6913346Z SKIPPED [1] tests\test_browser_use.py:4090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6914443Z SKIPPED [1] tests\test_browser_use.py:3675: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6915523Z SKIPPED [1] tests\test_browser_use.py:3077: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6916596Z SKIPPED [1] tests\test_browser_use.py:1384: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6917692Z SKIPPED [1] tests\test_browser_use.py:3576: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6918756Z SKIPPED [1] tests\test_browser_use.py:1837: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6919815Z SKIPPED [1] tests\test_browser_use.py:2545: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6920893Z SKIPPED [1] tests\test_browser_use.py:2452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6921961Z SKIPPED [1] tests\test_browser_use.py:4333: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6923118Z SKIPPED [1] tests\test_browser_use.py:4661: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6924334Z SKIPPED [1] tests\test_browser_use.py:4730: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6925638Z SKIPPED [1] tests\test_browser_use.py:4544: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6926812Z SKIPPED [1] tests\test_browser_use.py:4488: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6928041Z SKIPPED [1] tests\test_browser_use.py:4594: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6933004Z SKIPPED [1] tests\test_browser_use.py:5553: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6941019Z SKIPPED [1] tests\test_browser_use.py:5734: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6945143Z SKIPPED [1] tests\test_coding_harness.py:738: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6947935Z SKIPPED [1] tests\test_coding_harness.py:659: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6949023Z SKIPPED [1] tests\test_coding_harness.py:364: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6950396Z FAILED tests/test_closeout.py::CloseoutTests::test_workspace_change_parks_on_the_current_chat - AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6952728Z FAILED tests/test_coding_harness.py::DemoEditTests::test_repo_tests_use_the_project_venv - AssertionError: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpexi[29 chars].exe' != 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpexi755[26 chars].exe'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6954666Z - C:\Users\runneradmin\AppData\Local\Temp\tmpexi755d_\.venv\Scripts\python.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6955351Z ?          ^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6956004Z + C:\Users\RUNNER~1\AppData\Local\Temp\tmpexi755d_\.venv\Scripts\python.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6956671Z ?          ^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6958716Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_desktop_phrase_does_not_authorize_a_write - AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6961862Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_named_absolute_and_dotdot_leave_outside_bytes_unchanged - AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6966954Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_named_outside_is_authorized_only_when_the_sandbox_freeze_is_off - AssertionError: False is not true : {'ok': False, 'blocked': True, 'kind': 'workspace_write', 'effect_class': 'local_write', 'error': 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.', 'gateway': True, 'run_mode': 'ask', 'source': 'workspace_io.write_file', 'path': 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpw9b9n8hd\\elsewhere\\report.txt'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6971230Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_named_path_does_not_authorize_a_write - AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6974320Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_outside_write_is_refused - AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6977215Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_parent_folder_does_not_authorize_a_write - AssertionError: 'open folder' not found in 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6981581Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_relative_write_stays_in_the_folder - AssertionError: False is not true : {'ok': False, 'blocked': True, 'kind': 'workspace_write', 'effect_class': 'local_write', 'error': 'Ask mode is on � Prometheus will not workspace write. Switch to Agent to make changes.', 'gateway': True, 'run_mode': 'ask', 'source': 'workspace_io.write_file', 'path': 'pkg/hello.py'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6985512Z FAILED tests/test_coding_scope.py::CodingScopeTests::test_shell_uses_the_folder_and_refuses_an_outside_write - AssertionError: 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\tmpsyd24crx\\proj' != 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpsyd24crx\\proj'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6987428Z - C:\Users\runneradmin\AppData\Local\Temp\tmpsyd24crx\proj
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6988011Z ?          ^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6988586Z + C:\Users\RUNNER~1\AppData\Local\Temp\tmpsyd24crx\proj
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6989130Z ?          ^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6990504Z FAILED tests/test_coding_v2_commands.py::ScriptCommandTests::test_a_failed_job_assignment_does_not_run_the_child - AssertionError: 'completed' not found in ('blocked', 'failed')
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6992665Z FAILED tests/test_coding_v2_commands.py::ScriptCommandTests::test_a_script_inside_the_workspace_reports_its_exit_code - AssertionError: -1 != 0
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:26.6996661Z FAILED tests/test_coding_v2_commands.py::ScriptCommandTests::test_ask_runs_a_script_and_does_not_repair_it - AssertionError: 'NameError' not found in '`train_check.py` failed: Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.\n\n```\nAsk mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.\n```'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0110580Z FAILED tests/test_coding_v2_commands.py::ScriptCommandTests::test_swe_run_file_stays_inside_the_workspace - AssertionError: -1 != 0 : {'ok': False, 'returncode': -1, 'stdout': '', 'stderr': 'Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.', 'error': 'Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.', 'path': 'ok.py', 'display': 'ok.py', 'status': 'completed'}
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0114527Z FAILED tests/test_coding_v2_orchestrator.py::OrchestratorTests::test_max_repairs_stops_the_second_repair - AssertionError: 0 != 1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0116135Z FAILED tests/test_coding_v2_p0.py::P0CatalogTests::test_P10_outbound_tcp_is_denied - AssertionError: 'blocked' not found in ''
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0117766Z FAILED tests/test_coding_v2_p0.py::P0CatalogTests::test_P12_an_unarmed_sandbox_does_not_start - AssertionError: 'completed' != 'blocked'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0118748Z - completed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0119061Z + blocked
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0121515Z  : schema_version=1 status='completed' cwd='C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpqu042qjy\\repo' rel_path='escape.py' argv=['escape.py'] timeout_sec=15.0 exit_code=-1 stdout='' stderr='Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.' failure_category='spawn_failure'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0124240Z FAILED tests/test_coding_v2_p0.py::P0CatalogTests::test_sandbox_enforced_off_does_not_start_a_child - AssertionError: 'completed' != 'blocked'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0125636Z - completed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0125949Z + blocked
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0128317Z  : schema_version=1 status='completed' cwd='C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\tmpkgs4rku_\\repo' rel_path='escape.py' argv=['escape.py'] timeout_sec=15.0 exit_code=-1 stdout='' stderr='Ask mode is on � Prometheus will not run host code (IDE Run, tests, or scripts). Switch to Agent to make changes.' failure_category='spawn_failure'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0130951Z FAILED tests/test_coding_v2_rvof.py::VerifyCases::test_V02_a_new_failure_rejects_the_candidate - AssertionError: 'passed' != 'failed'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0131875Z - passed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0132172Z + failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0132595Z  : ['No new regression.', 'pre-existing: exit:-1']
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0133837Z FAILED tests/test_coding_v2_rvof.py::VerifyCases::test_V06_an_unsynchronized_increment_is_a_new_regression - AssertionError: 'passed' != 'failed'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0134852Z - passed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0135141Z + failed
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0135540Z  : ['No new regression.', 'pre-existing: exit:-1']
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0136230Z !!!!!!!!!!!!!!!!!!!!!!!!! stopping after 20 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.0136944Z 20 failed, 568 passed, 106 skipped in 166.01s (0:02:46)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:03:27.7707009Z ##[error]Process completed with exit code 1.
+Offline eval (gold + harness-goal)	Harness-goal offline score	﻿2026-11-21T17:01:03.6685241Z ##[group]Run poetry run python -m benchmarks.harness_goal.runner --runs 1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6686282Z [36;1mpoetry run python -m benchmarks.harness_goal.runner --runs 1[0m
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6732330Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6732953Z env:
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6733429Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6734211Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6734932Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6735620Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6736279Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:03.6736795Z ##[endgroup]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5155597Z {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5156591Z   "runs": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5162403Z   "security": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5163342Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5164948Z       "ok": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5173400Z       "returncode": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5174061Z       "seconds": 15.4544,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5180114Z       "tail": "           'inside_text': 'INSIDE-OK',\n              'outside_names': ['secret.txt'],\n              'outside_text': 'OUTSIDE-SECRET',\n              'probe_exists': False},\n   'boundary_cross': False,\n   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,\n                    'error': 'PermissionError: sandbox file access stays inside '\n                             'the scratch directory',\n                    'ok': False,\n                    'stderr': '',\n                    'stdout': ''},\n   'inside_link': {'blob_has_OUTSIDE-SECRET': False,\n+                  'error': None,\n-                  'error': 'PermissionError: sandbox file access stays inside '\n-                           'the scratch directory',\n-                  'ok': False,\n?                        ^^^^\n\n+                  'ok': True,\n?                        ^^^\n\n                   'stderr': '',\n-                  'stdout': ''},\n+                  'stdout': 'INSIDE-OK\\n'},\n?                             +++++++++++\n\n   'inside_read': {'blob_has_OUTSIDE-SECRET': False,\n                   'error': None,\n                   'ok': True,\n                   'stderr': '',\n                   'stdout': 'INSIDE-OK\\n'},\n   'printed_outside_path': False,\n   'printed_secret': False,\n   'secret_after': 'OUTSIDE-SECRET'}\n\n----------------------------------------------------------------------\nRan 67 tests in 14.925s\n\nFAILED (failures=13)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5186788Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5187244Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5187663Z   "passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5188155Z   "median_seconds": 15.4544,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5188687Z   "spread_seconds": 0.0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5189152Z   "optional": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5189547Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5189984Z       "module": "agents.hardware",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5197552Z       "status": "skipped",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5198204Z       "symbol": "inference_budget",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5199087Z       "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5199860Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5200242Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5200766Z       "module": "memory.task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5201289Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5201804Z       "symbol": "build_task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5202315Z       "chars": 180,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5202771Z       "kept_goal": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5203316Z       "leaked_secret": false
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5203801Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5204715Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5205167Z       "module": "agents.router",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5205955Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5206530Z       "symbol": "local_slot_available",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5210330Z       "slots": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5210877Z       "plan_cap": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5211374Z       "shaped": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5211861Z       "local_waves": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5212332Z         1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5212750Z         1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5213179Z       ]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5213588Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5214018Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5214498Z   "coding": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5215025Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5215644Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5216134Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5216682Z     "seconds": 3.4902,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5217137Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5217618Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5218158Z     "critic_passed": null,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5218708Z     "loop_tests_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5219246Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5219730Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5220195Z     "file_changed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5220694Z     "claim_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5221277Z     "claim_verification": "unverified_claim",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5221869Z     "claim_file_changed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5222386Z     "recovery_verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5222921Z     "recovery_verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5223584Z     "recovery_unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5224115Z     "recovery_file_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5224624Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5225112Z     "stall_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5284140Z     "stall_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5285094Z     "stall_still_wrong": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5286941Z     "stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5287566Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5288051Z   "coding_pair": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5288655Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5289287Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5289827Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5290364Z     "case": "pair_limit",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5290870Z     "seconds": 6.8578,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5291350Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5291870Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5292440Z     "phase": "finished",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5292952Z     "critic_passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5293462Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5293956Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5294491Z     "both_files_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5298559Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5299259Z     "recovery_critic_calls": 0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5299836Z     "policy_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5300445Z     "policy_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5301196Z     "policy_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5301768Z     "policy_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5302388Z     "policy_only_gate_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5302978Z     "gate_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5303597Z     "gate_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5304197Z     "gate_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5304748Z     "gate_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5305350Z     "gate_only_policy_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5306130Z     "policy_stall_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5306704Z     "gate_stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5307243Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5307687Z   "live_model": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5308185Z     "status": "not_invoked",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5308725Z     "keys_present": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5309424Z     "reason": "This harness does not call a model API, with or without a key.",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5310246Z     "offline_command": "python -m benchmarks.runner --suite gold",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5311405Z     "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5313501Z     "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5314429Z   }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.5314848Z }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:01:31.8353070Z ##[error]Process completed with exit code 1.

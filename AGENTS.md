@@ -98,6 +98,7 @@ Memory is on for every turn. Do not treat it as a future design. Live index modu
 | Desktop shell | `src-tauri/src/lib.rs` | Spawns the backend, folder picker, API token. On Windows a dev checkout copies the Poetry interpreter to `Prometheus.exe` and sets its icon and file description (`win_brand.rs`) so Task Manager does not label that process Python. Installer notes: `DESKTOP.md`. |
 | Benchmarks | `backend/benchmarks/` | `runner.py --suite gold\|swe\|general\|humaneval\|gsm8k\|all`. Fixtures under `fixtures/*/`. Do not edit their `tests/`. |
 | Auth | `auth/local_token.py`, `auth/secret_box.py`, `auth/key_store.py` | Loopback token in `<data>/secrets/prometheus-api-token` (64-hex; weak/empty rejected). Rotate: `rotate_token()` or delete the file and restart (also restart Vite/Tauri). Windows secrets use DPAPI; elsewhere keychain when available, else labeled software KDF (not OS vault). Traces/checkpoints redact via `observability/redact.py`. |
+| Ontology | `ontology/` (`schema.py`, `store.py`, `actions.py`, `memory_graph.py`, `provenance.py`, `workspace_graph.py`, `skills_dag.py`, `competency.py`), `knowledge_base/` | SQLite WAL (`<data>/ontology/ontology.sqlite`) bi-temporal entity/claim graph (`idx_ontology_functional_active`), hub-damped 2-hop `untrusted_retrieved` expansion, `ActionSpec` capability/surface lattice (`gateway.authorize_action`), W3C PROV-O `WITH RECURSIVE` lineage (`lineage.cascade_retract_source`), AST/test/`DECISIONS.md` `impact_subgraph`, typed `SKILL.md` contracts, and I-07 competency disjointness. `GET /memory/map` (`ontology` payload) + `GET /memory/ontology` (`MemoryMap.jsx`). |
 
 ## Tests
 
@@ -107,7 +108,7 @@ python -m tests.test_perf_paths
 python -m benchmarks.runner --suite gold
 ```
 
-Other checks live under `backend/tests/` (`test_memory_bank`, `test_harness_improve`, `test_computer_use`, `test_browser_use`, `test_web_research`, `test_folder_grants`, `test_plugins`, `test_observability_paths`, `test_launch_hardening`, `test_wave2`, `test_remaining`, `test_product_asks`, `test_agentignore`, `test_voice`, `test_skill_subagent`, `test_agent_memory`, `test_agent_dialogue`).
+Other checks live under `backend/tests/` (`test_ontology_eval`, `test_ontology_core`, `test_ontology_actions`, `test_ontology_memory`, `test_ontology_lineage_workspace`, `test_ontology_skills_learning`, `test_memory_bank`, `test_harness_improve`, `test_computer_use`, `test_browser_use`, `test_web_research`, `test_folder_grants`, `test_plugins`, `test_observability_paths`, `test_launch_hardening`, `test_wave2`, `test_remaining`, `test_product_asks`, `test_agentignore`, `test_voice`, `test_skill_subagent`, `test_agent_memory`, `test_agent_dialogue`).
 
 ## Style
 

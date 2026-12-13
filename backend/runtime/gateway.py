@@ -207,3 +207,44 @@ def check_mcp(*, source: str = "mcp") -> Optional[dict[str, Any]]:
     if decision.allowed:
         return None
     return decision.as_blocked_dict()
+
+
+def authorize_action(
+    action_id: str,
+    *,
+    source: str = "",
+    grant_epoch: int | None = None,
+    idempotency_key: str = "",
+    enforce_ledger: bool = False,
+) -> AuthDecision:
+    """Fine-grained ActionSpec authorization through the Unified Action Ontology."""
+    from ontology.actions import authorize_action as _ont_authorize_action
+
+    return _ont_authorize_action(
+        action_id,
+        source=source,
+        grant_epoch=grant_epoch,
+        idempotency_key=idempotency_key,
+        enforce_ledger=enforce_ledger,
+    )
+
+
+def check_action(
+    action_id: str,
+    *,
+    source: str = "",
+    grant_epoch: int | None = None,
+    idempotency_key: str = "",
+    enforce_ledger: bool = False,
+) -> Optional[dict[str, Any]]:
+    """Adapter entry for typed ActionSpec checks: None if allowed, else blocked dict."""
+    decision = authorize_action(
+        action_id,
+        source=source,
+        grant_epoch=grant_epoch,
+        idempotency_key=idempotency_key,
+        enforce_ledger=enforce_ledger,
+    )
+    if decision.allowed:
+        return None
+    return decision.as_blocked_dict()

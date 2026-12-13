@@ -1,0 +1,7 @@
+﻿gh.exe : run 44930611925 is still in progress; logs will be available when it is complete
+At line:3 char:1
++ & $gh run view 44930611925 --repo shubhamcodez/prometheus --log-faile ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (run 44930611925... it is complete:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

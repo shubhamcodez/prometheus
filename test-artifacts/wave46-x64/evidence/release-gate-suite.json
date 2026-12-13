@@ -1,0 +1,28 @@
+{
+    "canary_green":  {
+                         "exit":  0,
+                         "log":  "canary-green.txt"
+                     },
+    "canary_red":  {
+                       "expect_nonzero":  true,
+                       "log":  "canary-red.txt",
+                       "exit":  1
+                   },
+    "gold":  {
+                 "exit":  0,
+                 "out":  "gold-last.json"
+             },
+    "f13_f24_focused":  {
+                            "exit":  1,
+                            "log":  "f13-f24-focused.txt"
+                        },
+    "frontend_lint":  {
+                          "exit":  0,
+                          "log":  "frontend-lint.txt"
+                      },
+    "rust_check_host":  {
+                            "target":  "host-aarch64",
+                            "log":  "rust-check-host.txt",
+                            "exit":  0
+                        }
+}

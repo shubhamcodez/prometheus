@@ -506,9 +506,25 @@ def maybe_gate_google(
     flagged = _custom_agent_google_block(op, custom_agent_tools)
     if flagged:
         return flagged
-    blocked = deny_if_blocked("google_write" if classify_google_op(op) != "read" else "read")
-    if blocked and classify_google_op(op) != "read":
-        return blocked
+    try:
+        from ontology.actions import action_id_for_google_op
+        from runtime.gateway import capability_gateway_enabled, check_action
+
+        if capability_gateway_enabled():
+            ont_blocked = check_action(
+                action_id_for_google_op(op),
+                source="hitl.maybe_gate_google",
+            )
+            if ont_blocked:
+                return ont_blocked
+        else:
+            blocked = deny_if_blocked("google_write" if classify_google_op(op) != "read" else "read")
+            if blocked and classify_google_op(op) != "read":
+                return blocked
+    except Exception:
+        blocked = deny_if_blocked("google_write" if classify_google_op(op) != "read" else "read")
+        if blocked and classify_google_op(op) != "read":
+            return blocked
 
     def _execute_once():
         # S2 / ADR-06: scheduled/external writes with an occurrence key never double-send.

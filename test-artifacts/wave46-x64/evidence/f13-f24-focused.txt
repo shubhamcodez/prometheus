@@ -1,0 +1,219 @@
+C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\langchain_core\utils\pydantic.py:42: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+  from pydantic.v1 import BaseModel as BaseModelV1
+test_file_scheme_still_refused_under_f24_even_with_chromium (tests.test_f13_pin_path_chromium_smoke.F13PinPathChromiumSmokeTests.test_file_scheme_still_refused_under_f24_even_with_chromium)
+Honesty: Chromium present ≠ file:// success; F24 refuses at navigation_url. ... ERROR
+test_require_pin_launches_bundled_chromium_and_opens_data_url (tests.test_f13_pin_path_chromium_smoke.F13PinPathChromiumSmokeTests.test_require_pin_launches_bundled_chromium_and_opens_data_url) ... ERROR
+test_checklist_mentions_wave36 (tests.test_f13_installer_chromium_ship.F13InstallerChromiumEvidenceTests.test_checklist_mentions_wave36) ... ok
+test_evidence_documents_ship_path_and_keeps_partial (tests.test_f13_installer_chromium_ship.F13InstallerChromiumEvidenceTests.test_evidence_documents_ship_path_and_keeps_partial) ... ok
+test_evidence_json_records_ship_wire (tests.test_f13_installer_chromium_ship.F13InstallerChromiumEvidenceTests.test_evidence_json_records_ship_wire) ... ok
+test_install_relative_require_pin_launches_without_playwright_cache (tests.test_f13_installer_chromium_ship.F13InstallerChromiumLiveSmokeTests.test_install_relative_require_pin_launches_without_playwright_cache) ... ok
+test_bundle_module_searches_install_dir (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_bundle_module_searches_install_dir) ... ok
+test_pin_note_mentions_install_relative_path (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_pin_note_mentions_install_relative_path) ... ok
+test_require_pin_fails_closed_without_data_or_install_binary (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_require_pin_fails_closed_without_data_or_install_binary) ... ok
+test_resolve_prefers_install_relative_when_data_empty (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_resolve_prefers_install_relative_when_data_empty) ... ok
+test_stage_script_and_build_wire_exist (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_stage_script_and_build_wire_exist) ... ok
+test_tauri_windows_resources_map_chromium_to_install_browsers (tests.test_f13_installer_chromium_ship.F13InstallerChromiumShipWireTests.test_tauri_windows_resources_map_chromium_to_install_browsers) ... ok
+test_checklist_and_overlay_mention_wave38 (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeEvidenceTests.test_checklist_and_overlay_mention_wave38) ... FAIL
+test_evidence_documents_synthetic_and_keeps_partial (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeEvidenceTests.test_evidence_documents_synthetic_and_keeps_partial) ... ok
+test_evidence_json_records_wave38 (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeEvidenceTests.test_evidence_json_records_wave38) ... ok
+test_install_relative_require_pin_under_edge_path_isolation (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeLiveSmokeTests.test_install_relative_require_pin_under_edge_path_isolation) ... ok
+test_bundle_exposes_edge_fallback_gate (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeWireTests.test_bundle_exposes_edge_fallback_gate) ... ok
+test_require_pin_attempts_exclude_edge_under_path_isolation (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeWireTests.test_require_pin_attempts_exclude_edge_under_path_isolation) ... ok
+test_require_pin_fail_closed_when_pin_missing_even_with_decoy_edge (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeWireTests.test_require_pin_fail_closed_when_pin_missing_even_with_decoy_edge) ... ok
+test_without_require_pin_edge_channel_still_listed (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeWireTests.test_without_require_pin_edge_channel_still_listed)
+Honesty: PATH isolation alone does not remove Edge from default attempts. ... ok
+test_ignore_https_errors_defaults_off (tests.test_browser_network_hardening.BrowserTlsDefaultTests.test_ignore_https_errors_defaults_off) ... ok
+test_ignore_https_errors_requires_explicit_flag (tests.test_browser_network_hardening.BrowserTlsDefaultTests.test_ignore_https_errors_requires_explicit_flag) ... ok
+test_playwright_context_passes_tls_default_and_blocks_service_workers (tests.test_browser_network_hardening.BrowserTlsDefaultTests.test_playwright_context_passes_tls_default_and_blocks_service_workers) ... ok
+test_forbidden_schemes_and_websockets (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_forbidden_schemes_and_websockets) ... ok
+test_iframe_and_subresource_urls_use_same_classifier (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_iframe_and_subresource_urls_use_same_classifier) ... ok
+test_mixed_public_and_private_answers_refuse (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_mixed_public_and_private_answers_refuse)
+Any private A/AAAA in the answer set aborts (poisoned / dual-homed DNS). ... ok
+test_redirect_hop_to_metadata_aborts_via_pin (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_redirect_hop_to_metadata_aborts_via_pin)
+Independent oracle: each hop is classified; metadata Location must abort. ... ok
+test_route_handler_aborts_websocket_resource_type (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_route_handler_aborts_websocket_resource_type) ... ok
+test_unresolved_name_is_dns_unresolved_not_private (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_unresolved_name_is_dns_unresolved_not_private) ... ok
+test_userinfo_urls_refused (tests.test_browser_network_hardening.EgressClassifierMatrixTests.test_userinfo_urls_refused) ... ok
+test_loopback_mcp_urls_are_allowed (tests.test_browser_network_hardening.McpEgressTests.test_loopback_mcp_urls_are_allowed) ... ok
+test_mcp_client_refuses_private_host_before_post (tests.test_browser_network_hardening.McpEgressTests.test_mcp_client_refuses_private_host_before_post) ... ok
+test_mcp_json_fallback_refuses_private_host (tests.test_browser_network_hardening.McpEgressTests.test_mcp_json_fallback_refuses_private_host) ... ok
+test_mcp_post_uses_no_redirect_opener (tests.test_browser_network_hardening.McpEgressTests.test_mcp_post_uses_no_redirect_opener) ... ok
+test_mcp_urlopen_refuses_redirects (tests.test_browser_network_hardening.McpEgressTests.test_mcp_urlopen_refuses_redirects) ... ok
+test_metadata_and_lan_mcp_urls_are_refused (tests.test_browser_network_hardening.McpEgressTests.test_metadata_and_lan_mcp_urls_are_refused) ... ok
+test_store_rejects_metadata_mcp_url (tests.test_browser_network_hardening.McpEgressTests.test_store_rejects_metadata_mcp_url) ... ok
+test_bundled_executable_resolved_under_data_root (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_bundled_executable_resolved_under_data_root) ... ok
+test_empty_pin_dir_finds_nothing (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_empty_pin_dir_finds_nothing) ... ok
+test_env_executable_overrides_pin_dir (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_env_executable_overrides_pin_dir) ... ok
+test_env_override_missing_fails_closed_no_fallback (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_env_override_missing_fails_closed_no_fallback) ... ok
+test_missing_pin_dir_finds_nothing (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_missing_pin_dir_finds_nothing) ... ok
+test_pin_manifest_lists_chromium_relative_dir (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_pin_manifest_lists_chromium_relative_dir) ... ok
+test_require_pin_with_binary_only_uses_executable_path (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_require_pin_with_binary_only_uses_executable_path) ... ok
+test_require_pin_without_binary_fails_closed (tests.test_browser_network_hardening.PackagedBrowserPinTests.test_require_pin_without_binary_fails_closed) ... ok
+test_dns_rebinding_to_private_aborts_after_resolve (tests.test_browser_network_hardening.PrivateEgressTests.test_dns_rebinding_to_private_aborts_after_resolve)
+Name that resolves only to a private address is refused (NET rebind class). ... ok
+test_http_still_pins_public_ip (tests.test_browser_network_hardening.PrivateEgressTests.test_http_still_pins_public_ip) ... ok
+test_https_ip_pin_with_ignore_pins (tests.test_browser_network_hardening.PrivateEgressTests.test_https_ip_pin_with_ignore_pins) ... ok
+test_https_ip_pin_without_ignore_aborts (tests.test_browser_network_hardening.PrivateEgressTests.test_https_ip_pin_without_ignore_aborts)
+Without a pin table, HTTPS aborts (HTTPS_IP_PIN alone stays fail-closed). ... ok
+test_https_keeps_hostname_when_tls_on_with_pin_table (tests.test_browser_network_hardening.PrivateEgressTests.test_https_keeps_hostname_when_tls_on_with_pin_table) ... ok
+test_https_pins_ip_only_with_dangerous_flag (tests.test_browser_network_hardening.PrivateEgressTests.test_https_pins_ip_only_with_dangerous_flag) ... ok
+test_https_without_pin_table_aborts_fail_closed (tests.test_browser_network_hardening.PrivateEgressTests.test_https_without_pin_table_aborts_fail_closed)
+Default HTTPS without CONNECT pin table must not leave TOCTOU open. ... ok
+test_metadata_and_private_literals_are_refused (tests.test_browser_network_hardening.PrivateEgressTests.test_metadata_and_private_literals_are_refused) ... ok
+test_goto_file_refuses_before_navigation (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeLiveTests.test_goto_file_refuses_before_navigation) ... ok
+test_open_fixture_loads_gate_without_file_scheme (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeLiveTests.test_open_fixture_loads_gate_without_file_scheme) ... ok
+test_apply_actions_goto_refuses_file (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_apply_actions_goto_refuses_file) ... ok
+test_classifier_and_pin_refuse_file_and_siblings (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_classifier_and_pin_refuse_file_and_siblings) ... ok
+test_default_https_with_pin_table_registers_hostname_continue (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_default_https_with_pin_table_registers_hostname_continue)
+Product path: register checked IP, keep hostname (proxy dials the pin). ... ok
+test_default_https_without_pin_table_aborts_toctou_honesty (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_default_https_without_pin_table_aborts_toctou_honesty)
+Fail closed: TLS-on HTTPS without CONNECT pin table must abort (no TOCTOU). ... ok
+test_navigation_url_refuses_file (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_navigation_url_refuses_file) ... ok
+test_route_handler_aborts_file_scheme (tests.test_f24_forbidden_scheme_harness.F24ForbiddenSchemeUnitTests.test_route_handler_aborts_file_scheme) ... ok
+test_https_ip_pin_with_table_allows_hostname_continue (tests.test_https_pin_proxy.HttpsPinContinuePolicyTests.test_https_ip_pin_with_table_allows_hostname_continue)
+With CONNECT proxy table, HTTPS_IP_PIN no longer needs ignore to proceed. ... ok
+test_connect_dials_pinned_ip_not_rebind_target (tests.test_https_pin_proxy.HttpsPinProxyConnectTests.test_connect_dials_pinned_ip_not_rebind_target)
+NET-07 class: CONNECT uses the registered public IP under simulated rebind. ... ok
+test_connect_refuses_blocked_pin_value (tests.test_https_pin_proxy.HttpsPinProxyConnectTests.test_connect_refuses_blocked_pin_value) ... ok
+test_connect_without_pin_is_forbidden (tests.test_https_pin_proxy.HttpsPinProxyConnectTests.test_connect_without_pin_is_forbidden) ... ok
+test_lookup_miss_is_none (tests.test_https_pin_proxy.HttpsPinTableTests.test_lookup_miss_is_none) ... ok
+test_remember_and_lookup_normalizes (tests.test_https_pin_proxy.HttpsPinTableTests.test_remember_and_lookup_normalizes) ... ok
+
+======================================================================
+ERROR: test_file_scheme_still_refused_under_f24_even_with_chromium (tests.test_f13_pin_path_chromium_smoke.F13PinPathChromiumSmokeTests.test_file_scheme_still_refused_under_f24_even_with_chromium)
+Honesty: Chromium present ≠ file:// success; F24 refuses at navigation_url.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_f13_pin_path_chromium_smoke.py", line 166, in test_file_scheme_still_refused_under_f24_even_with_chromium
+    session = PlaywrightSession(headless=True)
+  File "D:\JARVIS\backend\agents\browser_use\playwright_session.py", line 596, in __init__
+    self._context = self._browser.new_context(
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~^
+        viewport={"width": 1280, "height": 800},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        proxy={"server": proxy_server},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\sync_api\_generated.py", line 1623, in new_context
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.new_context(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<37 lines>...
+        )
+        ^
+    )
+    ^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\_sync_base.py", line 124, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\browser.py", line 201, in new_context
+    return await self._inner_new_context(options, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\browser.py", line 233, in _inner_new_context
+    else await self._channel.newContext(**context_options, timeout=NO_TIMEOUT)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 398, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 387, in finish
+    raise e from None
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\utils\zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TargetClosedError: Browser.new_context: Target page, context or browser has been closed
+Browser logs:
+
+<launching> C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\playwright\chromium-1255\chrome-win64\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --user-data-dir=C:\Users\007sh\AppData\Local\Temp\playwright_chromiumdev_profile-cIigzd --remote-debugging-pipe --no-startup-window
+<launched> pid=94744
+[pid=94744][err] [94744:56996:1120/104746.114:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.199:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.238:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.269:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.452:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.647:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.802:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.862:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.961:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=94744][err] [94744:56996:1120/104746.962:FATAL:content\browser\gpu\gpu_data_manager_impl_private.cc:387] GPU process isn't usable. Goodbye.
+
+======================================================================
+ERROR: test_require_pin_launches_bundled_chromium_and_opens_data_url (tests.test_f13_pin_path_chromium_smoke.F13PinPathChromiumSmokeTests.test_require_pin_launches_bundled_chromium_and_opens_data_url)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_f13_pin_path_chromium_smoke.py", line 113, in test_require_pin_launches_bundled_chromium_and_opens_data_url
+    session = PlaywrightSession(headless=True)
+  File "D:\JARVIS\backend\agents\browser_use\playwright_session.py", line 596, in __init__
+    self._context = self._browser.new_context(
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~^
+        viewport={"width": 1280, "height": 800},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        proxy={"server": proxy_server},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\sync_api\_generated.py", line 1623, in new_context
+    self._sync(
+    ~~~~~~~~~~^
+        self._impl_obj.new_context(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<37 lines>...
+        )
+        ^
+    )
+    ^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\_sync_base.py", line 124, in _sync
+    return task.result()
+           ~~~~~~~~~~~^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\browser.py", line 201, in new_context
+    return await self._inner_new_context(options, False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\browser.py", line 233, in _inner_new_context
+    else await self._channel.newContext(**context_options, timeout=NO_TIMEOUT)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 398, in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 387, in finish
+    raise e from None
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\channel_owner.py", line 352, in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\playwright\_impl\utils\zones.py", line 58, in run_async
+    return await func()
+           ^^^^^^^^^^^^
+playwright._impl._errors.TargetClosedError: Browser.new_context: Target page, context or browser has been closed
+Browser logs:
+
+<launching> C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\playwright\chromium-1255\chrome-win64\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --user-data-dir=C:\Users\007sh\AppData\Local\Temp\playwright_chromiumdev_profile-WD5vJL --remote-debugging-pipe --no-startup-window
+<launched> pid=18060
+[pid=18060][err] [18060:9772:1120/104750.725:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104750.822:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104750.989:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.073:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.148:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.235:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.445:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.501:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.549:ERROR:content\browser\gpu\gpu_process_host.cc:1034] GPU process exited unexpectedly: exit_code=-1073741790
+[pid=18060][err] [18060:9772:1120/104751.551:FATAL:content\browser\gpu\gpu_data_manager_impl_private.cc:387] GPU process isn't usable. Goodbye.
+
+======================================================================
+FAIL: test_checklist_and_overlay_mention_wave38 (tests.test_f13_clean_lab_without_edge.F13CleanLabWithoutEdgeEvidenceTests.test_checklist_and_overlay_mention_wave38)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\JARVIS\backend\tests\test_f13_clean_lab_without_edge.py", line 404, in test_checklist_and_overlay_mention_wave38
+    self.assertIn("Wave38", overlay)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Wave38' not found in '# Prometheus V5 — Canonical Registry progress overlay (0.2.0)\n\n**Open this file (or the Implementation Progress Checklist) for ticks.**  \nDo **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.\n\n| File | Role |\n| --- | --- |\n| `Prometheus_V5_Canonical_Test_Registry.json` | **Immutable Spec** — 490 design **requirements** (`TC-0001`…`TC-0490`). Fields are scenario/oracle/fixture stubs only. **No** `status` / `pass` / `tick` / `verified` fields. Spec: a catalog row is not coverage until an executable fixture + oracle + owner + last-green commit exist. |\n| **This overlay** | Honest **launch-slice** progress for F01–F30, PR-04/05, G0, S0–S5. Mirror of the checklist. |\n| `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |\n\n**As of:** 2026-11-20 (Wave45 leap dry-run) · **HEAD committed:** `e0ef7f3` (product **0.1.6**) · leap **uncommitted** (dry-run ready; **484** staged) · F13/F24 in-repo non-elevated launch-slice **exhausted this machine** · **S0–S5 all Not Go** · leap still **#1**\n\n### Tick legend\n\n| Mark | Meaning |\n| --- | --- |\n| `[x]` | **Done (tree)** — fix/foundations on dirty main. **Not** release Go. |\n| `[~]` | **Partial** — core landed; listed residual remains. |\n| `[ ]` | Open / Not Go / unproven (incl. Actions, clean-lab, leap). |\n\n### Counts (launch-slice board)\n\n| Bucket | Count | Mark |\n| --- | --- | --- |\n| Findings Done (tree) | **28** / 30 | `[x]` F01–F12, F14–F23, F25–F30 |\n| Findings Partial | **2** / 30 | `[~]` F13, F24 |\n| Findings open | **0** / 30 | — |\n| P0 packages Done (tree) | **2** / 2 | `[x]` PR-04, PR-05 |\n| Version / docs Done (tree) | **2** | `[x]` version strings; S0–S5 evidence docs |\n| G0 | **Partial / Not Go** | `[~]` local/synthetic NSIS + `/ready` Done (tree); clean-lab / Authenticode / Actions open |\n| S0–S5 gates | **0 Go / 6 Not Go** | `[ ]` all Not Go (do not tick) |\n| G2–G6 | **Not Go** | `[ ]` |\n\nMachine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json).\n\n---\n\n## Findings F01–F30\n\n| Tick | ID | Status | One-line |\n| --- | --- | --- | --- |\n| [x] | F01 | Done (tree) | Harness stub quarantine |\n| [x] | F02 | Done (tree) | Track `backend/harness/` |\n| [x] | F03 | Done (tree) | Shell risk classifier |\n| [x] | F04 | Done (tree) | Ask/Architect host_exec gates |\n| [x] | F05 | Done (tree) | Autonomy tiers truthful |\n| [x] | F06 | Done (tree) | Unattended ceiling at effect site |\n| [x] | F07 | Done (tree) | Social/schedule publish grants |\n| [x] | F08 | Done (tree) | Admission parity (flags default off) |\n| [x] | F09 | Done (tree) | Server-owned chat commit/seq |\n| [x] | F10 | Done (tree) | Durable task machine foundations |\n| [x] | F11 | Done (tree) | SWE critic hold-by-default |\n| [x] | F12 | Done (tree) | Browser grader independence |\n| [~] | F13 | Partial | Wave36/38 Done (tree); residual = true VM / Authenticode / x64 (host ARM64) — Wave43 stop-line |\n| [x] | F14 | Done (tree) | Desktop verify ≠ screenshot hash |\n| [x] | F15 | Done (tree) | Memory tombstones |\n| [x] | F16 | Done (tree)* | Core secrets Done; non-Windows vault residual |\n| [x] | F17 | Done (tree) | Dreaming cloud consent default off |\n| [x] | F18 | Done (tree) | Effort vs spend honesty |\n| [x] | F19 | Done (tree) | Local GGUF / signed manifest |\n| [x] | F20 | Done (tree) | Local CI eval foundations; **Actions unproven** |\n| [x] | F21 | Done (tree) | Fail-closed graders (local) |\n| [x] | F22 | Done (tree) | Per-task mode/model pin |\n| [x] | F23 | Done (tree) | Custom-agent / peer grants honesty |\n| [~] | F24 | Partial | Wave27–42 Done (tree); residual = always-on elevated / Landlock·Seatbelt — Wave43 stop-line (do not invent Done) |\n| [x] | F25 | Done (tree) | Settings YAML schema repair |\n| [x] | F26 | Done (tree) | Unified trigger registry / MISFIRE |\n| [x] | F27 | Done (tree) | Artifact roundtrip foundations |\n| [x] | F28 | Done (tree) | Sidecar handshake + local NSIS `/ready` 200; clean-lab/signed open |\n| [x] | F29 | Done (tree) | Voice → typed gateway handoff |\n| [x] | F30 | Done (tree) | `/improve` protected eval + human promote |\n\n## Related P0 packages\n\n| Tick | ID | Status |\n| --- | --- | --- |\n| [x] | PR-04 | Done (tree) → F28; clean-lab/signed residual |\n| [x] | PR-05 | Done (tree) product-on; **S0/G1 Not Go** |\n\n## Release / gate row (do **not** mark Go)\n\n| Tick | Gate | Status |\n| --- | --- | --- |\n| [x] | Version strings `0.2.0` in tree | Done (tree) — **not** leap-committed / tagged |\n| [x] | Docs / S0–S5 evidence files | Done (tree) — does **not** claim vertical Go |\n| [~] | G0 Baseline reproducibility | **Not Go** (Partial) — clean-lab / Authenticode / Actions residual |\n| [ ] | S0 Safe baseline | **Not Go** — leap (#1) + Actions |\n| [ ] | G1 Authorization | **Not Go** |\n| [ ] | S1 Shared task runtime | **Not Go** |\n| [ ] | S2 Reliable always-on | **Not Go** |\n| [ ] | S3 Cross-modal verified | **Not Go** |\n| [ ] | S4 Learning coding MVP | **Not Go** |\n| [ ] | S5 Broaden responsibly | **Not Go** |\n| [ ] | G2–G6 | **Not Go** |\n\n**Explicitly not ticked as done:** leap commit; GitHub Actions green/`ci.yml` canary; Authenticode; clean-lab installer E2E; elevated always-on firewall; Landlock/Seatbelt; S0–S5 Go.\n\n**Wave43:** Honest stop-line — see [`docs/release/WAVE43-F13-F24-STOP-LINE.md`](../docs/release/WAVE43-F13-F24-STOP-LINE.md).  \n**Wave44:** No closable in-repo P0; §20.2/§23 Not Go matrix — see [`docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md`](../docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md).  \n**Wave45:** Leap dry-run ready — see [`docs/release/WAVE45-LEAP-DRY-RUN.md`](../docs/release/WAVE45-LEAP-DRY-RUN.md). Leap READY still awaits **“yes, commit the leap”**.\n\n---\n\n## Why the Canonical JSON looks “empty”\n\nEach `tests[]` row looks like:\n\n```json\n{\n  "id": "TC-0001",\n  "executable": false,\n  "fixture_id": null,\n  "last_green_commit": null,\n  "owner": null\n}\n```\n\nThat is **by design**. The registry warning says: *“All entries are design requirements, not tests executed or passed.”* Closing a TC requires fixtures and CI evidence — not an `implementation_status` flag invented for findings. Finding progress lives here and in the Implementation Progress Checklist.\n\nFull notes / wave rollup: [`Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md`](./Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md).\n'
+
+----------------------------------------------------------------------
+Ran 67 tests in 53.611s
+
+FAILED (failures=1, errors=2)

@@ -1,0 +1,36 @@
+{
+  "prompt": "Reply with one word: ready",
+  "chatml": true,
+  "response": "Ready.",
+  "load_ms": 33445,
+  "generate_ms": 481,
+  "runtime": "onnxruntime_session",
+  "device": "npu",
+  "providers": [
+    "QNNExecutionProvider",
+    "CPUExecutionProvider"
+  ],
+  "genai_device_type": "CPU",
+  "placement": {
+    "node_events_by_provider": {
+      "QNNExecutionProvider": 73,
+      "CPUExecutionProvider": 72
+    },
+    "kernel_time_us_by_provider": {
+      "QNNExecutionProvider": 44317,
+      "CPUExecutionProvider": 7833
+    },
+    "cpu_ops": {
+      "GroupQueryAttention": 24,
+      "SkipSimplifiedLayerNormalization": 48
+    },
+    "qnn_nodes": 73,
+    "cpu_matmul_nodes": 0,
+    "on_npu": true,
+    "profile_file": "D:\\finetuner\\npu_profile\\serve_path_run1\\ort_profile_2026-11-27_09-24-10_628.json",
+    "static_past": 256
+  },
+  "warnings": [
+    "onnxruntime-genai reported device_type=CPU for the QNN config; binding the NPU through an ORT session instead"
+  ]
+}

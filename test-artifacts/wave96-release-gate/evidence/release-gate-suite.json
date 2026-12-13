@@ -1,0 +1,44 @@
+{
+    "gold":  {
+                 "pass_rate":  1,
+                 "out":  "gold-last.json",
+                 "ok":  true,
+                 "n":  5,
+                 "exit":  0
+             },
+    "honesty_batch":  {
+                          "note":  "g6 canary 8 + s0 honesty 8 after Wave96 criteria test",
+                          "tests_ok":  16,
+                          "exit":  0
+                      },
+    "wave":  96,
+    "canary_green":  {
+                         "tests_ok":  10,
+                         "log":  "canary-green.txt",
+                         "exit":  0
+                     },
+    "rust_check_host":  {
+                            "target":  "host-aarch64",
+                            "log":  "rust-check-host.txt",
+                            "exit":  0
+                        },
+    "canary_red":  {
+                       "expect_nonzero":  true,
+                       "log":  "canary-red.txt",
+                       "exit":  1
+                   },
+    "fake_go":  false,
+    "s0_s5":  "all Not Go",
+    "s0_local_readiness_full":  {
+                                    "overall_s0_s5":  "all Not Go",
+                                    "local_ok":  true,
+                                    "json":  "docs/release/wave96-s0-local-readiness.json",
+                                    "exit":  0
+                                },
+    "frontend_lint":  {
+                          "errors":  0,
+                          "warnings":  7,
+                          "log":  "frontend-lint.txt",
+                          "exit":  0
+                      }
+}

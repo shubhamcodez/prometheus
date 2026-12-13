@@ -10,6 +10,7 @@ backend/__pycache__/
 # Build output
 dist/
 backend/build/
+backend_cpp/build/
 src-tauri/target/
 *.exe
 *.dmg

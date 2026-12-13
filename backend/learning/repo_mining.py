@@ -377,6 +377,22 @@ def load_pattern_dir(pattern_dir: Path, grant: MiningGrant) -> MinedCandidate:
             sanitize=sanitize_blob,
         )
 
+    from ontology.competency import verify_assessment_disjointness
+
+    disjoint = verify_assessment_disjointness(
+        practice_families=[source.item_family],
+        held_out_family=source.held_out_family,
+    )
+    if not disjoint.allowed:
+        return MinedCandidate(
+            ok=False,
+            blocked=True,
+            code=disjoint.code,
+            pattern_dir=str(pattern_dir),
+            errors=[disjoint.reason],
+            sanitize=sanitize_blob,
+        )
+
     return MinedCandidate(
         ok=True,
         blocked=False,
@@ -518,6 +534,20 @@ class HistoricalRepoMiner:
                     scope_id=scope_id,
                     source=cand.source,
                 )
+                if result.ok and result.item is not None:
+                    try:
+                        from ontology.provenance import record_learning_provenance
+
+                        record_learning_provenance(
+                            kind="practice",
+                            record_id=result.item.item_id,
+                            owner_id=owner_id,
+                            scope_id=scope_id,
+                            parent_uri=f"mining:{Path(cand.pattern_dir).name}",
+                            root=self.store.root.parent,
+                        )
+                    except Exception:
+                        pass
                 generations.append(
                     {
                         "pattern_dir": cand.pattern_dir,

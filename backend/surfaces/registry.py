@@ -216,6 +216,20 @@ def validate_registry(path: Optional[Path] = None) -> dict[str, Any]:
     }
 
 
+def validate_ontology_alignment(
+    path: Optional[Path] = None,
+    *,
+    trigger_path: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Cross-validate callable surfaces and triggers against the Action Ontology."""
+    from ontology.actions import audit_surface_registry_consistency
+
+    return audit_surface_registry_consistency(
+        surface_yaml=path or DEFAULT_YAML,
+        trigger_yaml=trigger_path or DEFAULT_TRIGGER_YAML,
+    )
+
+
 def dump_enriched_yaml(
     path: Optional[Path] = None,
     *,

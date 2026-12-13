@@ -1,0 +1,14 @@
+﻿F                                                                        [100%]
+================================== FAILURES ===================================
+E   AssertionError: True is not false : CI canary deliberately broken (PROMETHEUS_CI_CANARY_BREAK or _FORCE_RED). Unset the env / restore False so the gate goes green.
+C:\Users\007sh\AppData\Local\Programs\Python\Python314-arm64\Lib\unittest\case.py:756: AssertionError: True is not false : CI canary deliberately broken (PROMETHEUS_CI_CANARY_BREAK or _FORCE_RED). Unset the env / restore False so the gate goes green.
+============================== warnings summary ===============================
+tests/test_ci_canary.py::CiCanaryTests::test_ci_canary_green_unless_deliberately_broken
+  C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\langchain_core\utils\pydantic.py:42: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+    from pydantic.v1 import BaseModel as BaseModelV1
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_ci_canary.py::CiCanaryTests::test_ci_canary_green_unless_deliberately_broken
+1 failed, 1 warning in 0.17s
+

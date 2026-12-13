@@ -1,0 +1,15 @@
+﻿C:\Users\007sh\AppData\Local\Temp\cursor-sandbox-cache\028e30232f87c9c7995a68ac1bafb1d4\poetry\virtualenvs\prometheus-backend-9YLhkkdJ-py3.14\Lib\site-packages\langchain_core\utils\pydantic.py:42: UserWarning: Core Pydantic V1 functionality isn't compatible with Python 3.14 or greater.
+  from pydantic.v1 import BaseModel as BaseModelV1
+test_canary_module_deliberate_red (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_canary_module_deliberate_red) ... ok
+test_canary_module_green_by_default (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_canary_module_green_by_default) ... ok
+test_ci_yml_declares_tiered_jobs (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_ci_yml_declares_tiered_jobs) ... ok
+test_pytest_step_wires_canary_env (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_pytest_step_wires_canary_env) ... ok
+test_s0_packaging_inventory_releases_and_pre_leap_head (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_s0_packaging_inventory_releases_and_pre_leap_head) ... ok
+test_s0_packaging_inventory_versions_aligned_on_tree (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_s0_packaging_inventory_versions_aligned_on_tree) ... ok
+test_workflow_dispatch_break_canary_input (tests.test_g6_actions_local_canary.G6ActionsLocalCanaryTests.test_workflow_dispatch_break_canary_input) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.858s
+
+OK
+

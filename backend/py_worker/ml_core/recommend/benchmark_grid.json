@@ -1,0 +1,326 @@
+{
+  "schema_version": 1,
+  "notes": "Accuracy priors for the models Inferna already offers. Scores are fractions in [0, 1]. evidence is published (instruct checkpoint, same benchmark), text_sibling (text model of the same size; the VL checkpoint was not in that table), base_model (pretrained checkpoint, not the instruct model), or insufficient (no public number stored). Benchmark accuracy is not validation loss. Sources: Qwen2.5 blog https://qwenlm.github.io/blog/qwen2.5-llm/ and arXiv:2412.15115. Mistral-7B base numbers are the comparison column in that same 7B base table, not Mistral-7B-Instruct-v0.3. Architecture figures combine that report's layer and head counts with the public Hugging Face configs.",
+  "domains": {
+    "mathematics": {
+      "name": "Mathematics",
+      "app_task": "gsm8k",
+      "chance": 0.0,
+      "beta": 0.8,
+      "prelearned_factor": 1.0,
+      "floor_nats": 0.45
+    },
+    "science": {
+      "name": "Science",
+      "app_task": "mmlu",
+      "chance": 0.25,
+      "beta": 0.75,
+      "prelearned_factor": 0.9,
+      "floor_nats": 0.55
+    },
+    "computer_science": {
+      "name": "Computer science",
+      "app_task": "mmlu",
+      "chance": 0.0,
+      "beta": 0.75,
+      "prelearned_factor": 0.7,
+      "floor_nats": 0.5
+    },
+    "reasoning": {
+      "name": "Reasoning",
+      "app_task": "arc_challenge",
+      "chance": 0.25,
+      "beta": 0.8,
+      "prelearned_factor": 0.85,
+      "floor_nats": 0.5
+    },
+    "finance": {
+      "name": "Finance",
+      "app_task": "financebench",
+      "chance": 0.0,
+      "beta": 0.7,
+      "prelearned_factor": 0.35,
+      "floor_nats": 0.6
+    },
+    "optimization": {
+      "name": "Optimization",
+      "app_task": "",
+      "chance": 0.0,
+      "beta": 0.65,
+      "prelearned_factor": 0.3,
+      "floor_nats": 0.65
+    },
+    "safety": {
+      "name": "Safety and policy",
+      "app_task": "",
+      "chance": 0.0,
+      "beta": 0.7,
+      "prelearned_factor": 0.5,
+      "floor_nats": 0.55
+    }
+  },
+  "models": [
+    {
+      "family": "qwen2.5",
+      "family_name": "Qwen 2.5",
+      "family_token": "qwen2.5",
+      "size": "0.5B",
+      "repo_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "params_billion": 0.5,
+      "architecture": {
+        "layers": 24,
+        "hidden": 896,
+        "intermediate": 4864,
+        "heads": 14,
+        "kv_heads": 2,
+        "head_dim": 64,
+        "source": "Qwen2.5 report Table 1: 24 layers, 14/2 heads. HF config: hidden 896, intermediate 4864, head_dim 64."
+      },
+      "scores": {
+        "mathematics": {"score": 0.496, "benchmark": "GSM8K", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "science": {"score": 0.298, "benchmark": "GPQA", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "computer_science": {"score": 0.354, "benchmark": "HumanEval", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "reasoning": {"score": 0.356, "benchmark": "ARC-C", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "safety": {"score": 0.402, "benchmark": "TruthfulQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "qwen2.5",
+      "family_name": "Qwen 2.5",
+      "family_token": "qwen2.5",
+      "size": "3B",
+      "repo_id": "Qwen/Qwen2.5-3B-Instruct",
+      "params_billion": 3.09,
+      "architecture": {
+        "layers": 36,
+        "hidden": 2048,
+        "intermediate": 11008,
+        "heads": 16,
+        "kv_heads": 2,
+        "head_dim": 128,
+        "source": "Qwen2.5 report Table 1: 36 layers, 16/2 heads. HF config: hidden 2048, intermediate 11008, head_dim 128."
+      },
+      "scores": {
+        "mathematics": {"score": 0.867, "benchmark": "GSM8K", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "science": {"score": 0.303, "benchmark": "GPQA", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "computer_science": {"score": 0.744, "benchmark": "HumanEval", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "reasoning": {"score": 0.565, "benchmark": "ARC-C", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "safety": {"score": 0.489, "benchmark": "TruthfulQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "qwen2.5",
+      "family_name": "Qwen 2.5",
+      "family_token": "qwen2.5",
+      "size": "7B",
+      "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+      "params_billion": 7.61,
+      "architecture": {
+        "layers": 28,
+        "hidden": 3584,
+        "intermediate": 18944,
+        "heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128,
+        "source": "Qwen2.5 report Table 1: 28 layers, 28/4 heads. HF config: hidden 3584, intermediate 18944, head_dim 128."
+      },
+      "scores": {
+        "mathematics": {"score": 0.916, "benchmark": "GSM8K", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "science": {"score": 0.364, "benchmark": "GPQA", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "computer_science": {"score": 0.848, "benchmark": "HumanEval", "evidence": "published", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "reasoning": {"score": 0.637, "benchmark": "ARC-C", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "safety": {"score": 0.564, "benchmark": "TruthfulQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "qwen2.5-vl",
+      "family_name": "Qwen 2.5 VL",
+      "family_token": "qwen2.5-vl",
+      "size": "3B",
+      "repo_id": "Qwen/Qwen2.5-VL-3B-Instruct",
+      "params_billion": 3.09,
+      "architecture": {
+        "layers": 36,
+        "hidden": 2048,
+        "intermediate": 11008,
+        "heads": 16,
+        "kv_heads": 2,
+        "head_dim": 128,
+        "source": "Language tower matches Qwen2.5-3B. Default text LoRA targets do not adapt the vision tower."
+      },
+      "scores": {
+        "mathematics": {"score": 0.867, "benchmark": "GSM8K", "evidence": "text_sibling", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "science": {"score": 0.303, "benchmark": "GPQA", "evidence": "text_sibling", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "computer_science": {"score": 0.744, "benchmark": "HumanEval", "evidence": "text_sibling", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "reasoning": {"score": 0.565, "benchmark": "ARC-C", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "safety": {"score": 0.489, "benchmark": "TruthfulQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "qwen3",
+      "family_name": "Qwen 3",
+      "family_token": "qwen3",
+      "size": "0.6B",
+      "repo_id": "Qwen/Qwen3-0.6B",
+      "params_billion": 0.6,
+      "architecture": {
+        "layers": 28,
+        "hidden": 1024,
+        "intermediate": 3072,
+        "heads": 16,
+        "kv_heads": 8,
+        "head_dim": 128,
+        "source": "Hugging Face config for Qwen/Qwen3-0.6B."
+      },
+      "scores": {
+        "mathematics": {"score": null, "evidence": "insufficient"},
+        "science": {"score": null, "evidence": "insufficient"},
+        "computer_science": {"score": null, "evidence": "insufficient"},
+        "reasoning": {"score": null, "evidence": "insufficient"},
+        "safety": {"score": null, "evidence": "insufficient"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "smollm2",
+      "family_name": "SmolLM2",
+      "family_token": "smollm2",
+      "size": "1.7B",
+      "repo_id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "params_billion": 1.7,
+      "architecture": {
+        "layers": 24,
+        "hidden": 2048,
+        "intermediate": 8192,
+        "heads": 32,
+        "kv_heads": 32,
+        "head_dim": 64,
+        "source": "Hugging Face config for HuggingFaceTB/SmolLM2-1.7B-Instruct."
+      },
+      "scores": {
+        "mathematics": {"score": null, "evidence": "insufficient"},
+        "science": {"score": null, "evidence": "insufficient"},
+        "computer_science": {"score": null, "evidence": "insufficient"},
+        "reasoning": {"score": null, "evidence": "insufficient"},
+        "safety": {"score": null, "evidence": "insufficient"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "phi4-mini",
+      "family_name": "Phi-4 mini",
+      "family_token": "phi-4-mini",
+      "size": "3.8B",
+      "repo_id": "microsoft/Phi-4-mini-instruct",
+      "params_billion": 3.8,
+      "architecture": {
+        "layers": 32,
+        "hidden": 3072,
+        "intermediate": 8192,
+        "heads": 24,
+        "kv_heads": 8,
+        "head_dim": 128,
+        "fused_attn": true,
+        "fused_mlp": true,
+        "source": "Phi-4-mini uses the Phi-3 fused qkv_proj and gate_up_proj layout."
+      },
+      "scores": {
+        "mathematics": {"score": null, "evidence": "insufficient"},
+        "science": {"score": null, "evidence": "insufficient"},
+        "computer_science": {"score": null, "evidence": "insufficient"},
+        "reasoning": {"score": null, "evidence": "insufficient"},
+        "safety": {"score": null, "evidence": "insufficient"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "gemma3",
+      "family_name": "Gemma 3",
+      "family_token": "gemma-3",
+      "size": "1B",
+      "repo_id": "google/gemma-3-1b-it",
+      "params_billion": 1.0,
+      "architecture": {
+        "layers": 26,
+        "hidden": 1152,
+        "intermediate": 6912,
+        "heads": 4,
+        "kv_heads": 1,
+        "head_dim": 256,
+        "source": "Hugging Face config for google/gemma-3-1b-it. Query width is heads × head_dim, which is not the hidden size."
+      },
+      "scores": {
+        "mathematics": {"score": null, "evidence": "insufficient"},
+        "science": {"score": null, "evidence": "insufficient"},
+        "computer_science": {"score": null, "evidence": "insufficient"},
+        "reasoning": {"score": null, "evidence": "insufficient"},
+        "safety": {"score": null, "evidence": "insufficient"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "llama3.2",
+      "family_name": "Llama 3.2",
+      "family_token": "llama-3.2",
+      "size": "3B",
+      "repo_id": "meta-llama/Llama-3.2-3B-Instruct",
+      "params_billion": 3.21,
+      "architecture": {
+        "layers": 28,
+        "hidden": 3072,
+        "intermediate": 8192,
+        "heads": 24,
+        "kv_heads": 8,
+        "head_dim": 128,
+        "source": "Hugging Face config for meta-llama/Llama-3.2-3B-Instruct."
+      },
+      "scores": {
+        "mathematics": {"score": null, "evidence": "insufficient"},
+        "science": {"score": null, "evidence": "insufficient"},
+        "computer_science": {"score": null, "evidence": "insufficient"},
+        "reasoning": {"score": null, "evidence": "insufficient"},
+        "safety": {"score": null, "evidence": "insufficient"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    },
+    {
+      "family": "mistral",
+      "family_name": "Mistral",
+      "family_token": "mistral",
+      "size": "7B",
+      "repo_id": "mistralai/Mistral-7B-Instruct-v0.3",
+      "params_billion": 7.25,
+      "architecture": {
+        "layers": 32,
+        "hidden": 4096,
+        "intermediate": 14336,
+        "heads": 32,
+        "kv_heads": 8,
+        "head_dim": 128,
+        "source": "Mistral-7B config: 32 layers, hidden 4096, intermediate 14336, 32 heads, 8 kv heads."
+      },
+      "scores": {
+        "mathematics": {"score": 0.362, "benchmark": "GSM8K", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "science": {"score": 0.247, "benchmark": "GPQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "computer_science": {"score": 0.293, "benchmark": "HumanEval", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "reasoning": {"score": 0.6, "benchmark": "ARC-C", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "safety": {"score": 0.422, "benchmark": "TruthfulQA", "evidence": "base_model", "source": "https://qwenlm.github.io/blog/qwen2.5-llm/"},
+        "finance": {"score": null, "evidence": "insufficient"},
+        "optimization": {"score": null, "evidence": "insufficient"}
+      }
+    }
+  ]
+}

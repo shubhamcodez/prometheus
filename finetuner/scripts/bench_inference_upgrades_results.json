@@ -1,0 +1,337 @@
+{
+  "host": {
+    "platform": "Windows-11-10.0.26100-SP0",
+    "machine": "ARM64"
+  },
+  "inventory": {
+    "gguf_or_weight_files": [],
+    "torch": "missing (ModuleNotFoundError)",
+    "llama_cpp": "missing (ModuleNotFoundError)",
+    "onnxruntime": "1.30.0",
+    "openvino": "missing (ModuleNotFoundError)",
+    "nvidia_smi": null,
+    "llama_server": null,
+    "llama_bench": null,
+    "api_keys": {
+      "OPENAI_API_KEY": false,
+      "ANTHROPIC_API_KEY": false,
+      "XAI_API_KEY": false
+    }
+  },
+  "kv_cache": {
+    "method": "planner.estimate_kv_cache_bytes (not measured VRAM)",
+    "rows": [
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "fp16",
+        "max_context": 2048,
+        "kv_bytes": 25165824,
+        "kv_mib": 24.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "q8_0",
+        "max_context": 2048,
+        "kv_bytes": 12582912,
+        "kv_mib": 12.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "k8v4",
+        "max_context": 2048,
+        "kv_bytes": 9437184,
+        "kv_mib": 9.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "q4_0",
+        "max_context": 2048,
+        "kv_bytes": 6291456,
+        "kv_mib": 6.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "fp16",
+        "max_context": 8192,
+        "kv_bytes": 100663296,
+        "kv_mib": 96.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "q8_0",
+        "max_context": 8192,
+        "kv_bytes": 50331648,
+        "kv_mib": 48.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "k8v4",
+        "max_context": 8192,
+        "kv_bytes": 37748736,
+        "kv_mib": 36.0
+      },
+      {
+        "arch": "qwen2.5-0.5b-like",
+        "kv_dtype": "q4_0",
+        "max_context": 8192,
+        "kv_bytes": 25165824,
+        "kv_mib": 24.0
+      }
+    ],
+    "savings_vs_fp16_ctx8192": {
+      "q8_0_pct": 50.0,
+      "k8v4_pct": 62.5,
+      "fp16_mib": 96.0,
+      "q8_0_mib": 48.0,
+      "k8v4_mib": 36.0
+    }
+  },
+  "speculative": {
+    "method": "build_serve_command dry argv",
+    "configs": {
+      "spec_off": {
+        "has_spec_type": false,
+        "spec_flags": [],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --host 127.0.0.1 --port 1234",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 15.831,
+          "p50_ms": 15.576,
+          "p95_ms": 19.024,
+          "min_ms": 12.389,
+          "max_ms": 27.644
+        }
+      },
+      "ngram": {
+        "has_spec_type": true,
+        "spec_flags": [
+          "--spec-type",
+          "--spec-draft-n-max"
+        ],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --spec-type ngram-simple --spec-draft-n-max 3 --host 127.0.0.1 --port 1234",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 16.018,
+          "p50_ms": 14.458,
+          "p95_ms": 23.391,
+          "min_ms": 11.069,
+          "max_ms": 82.684
+        }
+      },
+      "ngram_mod": {
+        "has_spec_type": true,
+        "spec_flags": [
+          "--spec-type",
+          "--spec-ngram-mod-n-min",
+          "--spec-ngram-mod-n-max",
+          "--spec-ngram-mod-n-match"
+        ],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --spec-type ngram-mod --spec-ngram-mod-n-min 8 --spec-ngram-mod-n-max 3 --spec-ngram-mod-n-match 24 --host 127.0.0.1 ",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 13.383,
+          "p50_ms": 13.23,
+          "p95_ms": 16.111,
+          "min_ms": 10.54,
+          "max_ms": 19.019
+        }
+      },
+      "mtp": {
+        "has_spec_type": true,
+        "spec_flags": [
+          "--spec-type",
+          "--spec-draft-n-max"
+        ],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --spec-type draft-mtp --spec-draft-n-max 3 --host 127.0.0.1 --port 1234",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 13.732,
+          "p50_ms": 13.321,
+          "p95_ms": 18.018,
+          "min_ms": 10.455,
+          "max_ms": 20.995
+        }
+      },
+      "draft_model": {
+        "has_spec_type": true,
+        "spec_flags": [
+          "--spec-type",
+          "--spec-draft-model",
+          "--spec-draft-n-max"
+        ],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --spec-type draft-simple --spec-draft-model draft.gguf --spec-draft-n-max 3 --host 127.0.0.1 --port 1234",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 13.759,
+          "p50_ms": 13.526,
+          "p95_ms": 17.008,
+          "min_ms": 10.246,
+          "max_ms": 25.534
+        }
+      },
+      "cloud_verify": {
+        "has_spec_type": false,
+        "spec_flags": [],
+        "cmd_preview": "llama-server -m D:\\finetuner\\dummy.gguf -c 4096 -b 512 --parallel 8 --flash-attn on --prompt-cache-all --host 127.0.0.1 --port 1234",
+        "argv_build_ms": {
+          "n": 200,
+          "mean_ms": 14.1,
+          "p50_ms": 13.654,
+          "p95_ms": 18.74,
+          "min_ms": 9.68,
+          "max_ms": 26.377
+        }
+      }
+    }
+  },
+  "flash_attn": {
+    "method": "argv emission only \u2014 no FA kernel timing without CUDA/Vulkan llama-server",
+    "fa_on": {
+      "flash_attn_flags": [
+        "--flash-attn",
+        "on",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q4_0"
+      ]
+    },
+    "fa_off": {
+      "flash_attn_flags": [
+        "--flash-attn",
+        "off"
+      ]
+    },
+    "real_tok_s": null,
+    "note": "Flash-attn on vs off tok/s NOT measurable on this host (no NVIDIA, no llama-server)."
+  },
+  "moe": {
+    "method": "apply_moe_hints + argv",
+    "rows": {
+      "tight_8gb": {
+        "memory_gb": 8.0,
+        "extras": {
+          "moe": true,
+          "moe_experts": 8,
+          "n_cpu_moe": 16,
+          "moe_note": "Tight VRAM (8 GB): keep experts for first 16 layers on CPU (--n-cpu-moe)"
+        },
+        "moe_argv": [
+          [
+            "D:\\finetuner\\moe.gguf"
+          ],
+          [
+            "--n-cpu-moe",
+            "16"
+          ]
+        ]
+      },
+      "mid_16gb": {
+        "memory_gb": 16.0,
+        "extras": {
+          "moe": true,
+          "moe_experts": 8,
+          "n_cpu_moe": 8,
+          "moe_note": "Medium VRAM (16 GB): partial expert CPU offload (--n-cpu-moe 8)"
+        },
+        "moe_argv": [
+          [
+            "D:\\finetuner\\moe.gguf"
+          ],
+          [
+            "--n-cpu-moe",
+            "8"
+          ]
+        ]
+      },
+      "roomy_48gb": {
+        "memory_gb": 48.0,
+        "extras": {
+          "moe": true,
+          "moe_experts": 8,
+          "n_cpu_moe": 0,
+          "moe_note": "Roomy VRAM (48 GB): keep MoE experts on GPU with -ngl 99"
+        },
+        "moe_argv": [
+          [
+            "D:\\finetuner\\moe.gguf"
+          ]
+        ]
+      },
+      "draft_spec_n_cpu_moe": {
+        "argv_has": true,
+        "value": "16"
+      }
+    },
+    "real_tok_s": null
+  },
+  "cloud_verify_mock": {
+    "method": "MOCK cloud HTTP (2ms injected sleep) + local CallbackBackend draft \u2014 NOT real API",
+    "api_keys_present": false,
+    "e2e_generate": {
+      "n": 30,
+      "mean_ms": 2.517,
+      "p50_ms": 2.506,
+      "p95_ms": 2.792,
+      "min_ms": 2.159,
+      "max_ms": 3.052
+    },
+    "rewrite_only": {
+      "n": 30,
+      "mean_ms": 2.515,
+      "p50_ms": 2.459,
+      "p95_ms": 2.938,
+      "min_ms": 2.103,
+      "max_ms": 3.48
+    },
+    "sample_output": "verified: the answer is 42"
+  },
+  "builtin_serve_mock": {
+    "method": "builtin OpenAI HTTP + synthetic backend (NOT real model)",
+    "tokens_out": 32,
+    "injected_per_token_ms": 1.5,
+    "latency": {
+      "n": 20,
+      "mean_ms": 53.316,
+      "p50_ms": 50.736,
+      "p95_ms": 68.84,
+      "min_ms": 50.07,
+      "max_ms": 80.866
+    },
+    "effective_tok_s": 600.2,
+    "sample_keys": [
+      "id",
+      "object",
+      "model",
+      "choices"
+    ]
+  },
+  "real_model_tok_s": {
+    "speculative_on_vs_off": null,
+    "kv_fp16_vs_q8_vs_k8v4": null,
+    "flash_attn_on_vs_off": null,
+    "moe_offload": null,
+    "cloud_verify_real_api": null,
+    "reason": "No GGUF/ONNX weights, no llama-server, no torch/CUDA, no API keys on this host."
+  },
+  "recommended_nvidia_12gb": {
+    "engine": "llamacpp",
+    "kv_cache_dtype": "k8v4",
+    "flash_attention": true,
+    "extra_options": {
+      "gpu_backend": "cuda",
+      "gpu_layers": 99,
+      "flash_attn_mode": "on"
+    }
+  },
+  "recommended_nvidia_24gb": {
+    "engine": "llamacpp",
+    "kv_cache_dtype": "q8_0",
+    "flash_attention": true,
+    "extra_options": {
+      "gpu_backend": "cuda",
+      "gpu_layers": 99,
+      "flash_attn_mode": "on"
+    }
+  }
+}

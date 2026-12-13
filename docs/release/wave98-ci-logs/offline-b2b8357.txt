@@ -1,0 +1,856 @@
+﻿2026-11-21T17:57:05.1665881Z Current runner version: '2.338.2'
+2026-11-21T17:57:05.1682808Z ##[group]Runner Image Provisioner
+2026-11-21T17:57:05.1683276Z Hosted Compute Agent
+2026-11-21T17:57:05.1683584Z Version: 20261111.635
+2026-11-21T17:57:05.1683912Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-11-21T17:57:05.1684299Z Build Date: 2026-11-11T01:49:01Z
+2026-11-21T17:57:05.1684646Z Worker ID: {33a953f7-a328-4506-8620-430e9bf3e132}
+2026-11-21T17:57:05.1684995Z Region: westus3
+2026-11-21T17:57:05.1685288Z Cloud: Azure
+2026-11-21T17:57:05.1685611Z ##[endgroup]
+2026-11-21T17:57:05.1686270Z ##[group]Operating System
+2026-11-21T17:57:05.1686584Z Microsoft Windows Server 2022
+2026-11-21T17:57:05.1686885Z 10.0.20348
+2026-11-21T17:57:05.1687156Z Datacenter
+2026-11-21T17:57:05.1687426Z ##[endgroup]
+2026-11-21T17:57:05.1687693Z ##[group]Runner Image
+2026-11-21T17:57:05.1687996Z Image: windows-2022
+2026-11-21T17:57:05.1688283Z Version: 20261116.370.1
+2026-11-21T17:57:05.1689068Z Included Software: https://github.com/actions/runner-images/blob/win22/20261116.370/images/windows/Windows2022-Readme.md
+2026-11-21T17:57:05.1689831Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261116.370
+2026-11-21T17:57:05.1690325Z ##[endgroup]
+2026-11-21T17:57:05.1690939Z ##[group]GITHUB_TOKEN Permissions
+2026-11-21T17:57:05.1691966Z Contents: read
+2026-11-21T17:57:05.1692247Z Metadata: read
+2026-11-21T17:57:05.1692550Z Packages: read
+2026-11-21T17:57:05.1692823Z ##[endgroup]
+2026-11-21T17:57:05.1694062Z Secret source: Actions
+2026-11-21T17:57:05.1694497Z Cache mode: write
+2026-11-21T17:57:05.1694854Z Prepare workflow directory
+2026-11-21T17:57:05.1921904Z Prepare all required actions
+2026-11-21T17:57:05.1951825Z Getting action download info
+2026-11-21T17:57:05.5267376Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-11-21T17:57:05.5987461Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-11-21T17:57:05.6966423Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-11-21T17:57:05.8025816Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-11-21T17:57:06.0701787Z Complete job name: Offline eval (gold + harness-goal)
+2026-11-21T17:57:06.1928183Z ##[group]Run actions/checkout@v4
+2026-11-21T17:57:06.1928795Z with:
+2026-11-21T17:57:06.1929015Z   repository: shubhamcodez/prometheus
+2026-11-21T17:57:06.1930910Z   token: ***
+2026-11-21T17:57:06.1931111Z   ssh-strict: true
+2026-11-21T17:57:06.1931671Z   ssh-user: git
+2026-11-21T17:57:06.1931929Z   persist-credentials: true
+2026-11-21T17:57:06.1932162Z   clean: true
+2026-11-21T17:57:06.1932376Z   sparse-checkout-cone-mode: true
+2026-11-21T17:57:06.1932630Z   fetch-depth: 1
+2026-11-21T17:57:06.1932840Z   fetch-tags: false
+2026-11-21T17:57:06.1933056Z   show-progress: true
+2026-11-21T17:57:06.1933273Z   lfs: false
+2026-11-21T17:57:06.1933483Z   submodules: false
+2026-11-21T17:57:06.1933699Z   set-safe-directory: true
+2026-11-21T17:57:06.1933946Z   allow-unsafe-pr-checkout: false
+2026-11-21T17:57:06.1934301Z ##[endgroup]
+2026-11-21T17:57:07.0389409Z Syncing repository: shubhamcodez/prometheus
+2026-11-21T17:57:07.0390857Z ##[group]Getting Git version info
+2026-11-21T17:57:07.0391481Z Working directory is 'D:\a\prometheus\prometheus'
+2026-11-21T17:57:07.0392363Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-11-21T17:57:07.0392851Z git version 2.56.1.windows.1
+2026-11-21T17:57:07.0394436Z ##[endgroup]
+2026-11-21T17:57:07.0397550Z Temporarily overriding HOME='D:\a\_temp\49811b0e-5436-4cee-bf04-3d499587bf28' before making global git config changes
+2026-11-21T17:57:07.0398444Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-21T17:57:07.0399261Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\prometheus\prometheus
+2026-11-21T17:57:07.0401240Z Deleting the contents of 'D:\a\prometheus\prometheus'
+2026-11-21T17:57:08.0808370Z ##[group]Initializing the repository
+2026-11-21T17:57:08.0812896Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\prometheus\prometheus
+2026-11-21T17:57:08.0814990Z Initialized empty Git repository in D:/a/prometheus/prometheus/.git/
+2026-11-21T17:57:08.0818399Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/shubhamcodez/prometheus
+2026-11-21T17:57:08.0822221Z ##[endgroup]
+2026-11-21T17:57:08.0824759Z ##[group]Disabling automatic garbage collection
+2026-11-21T17:57:08.0827174Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-11-21T17:57:08.0850351Z ##[endgroup]
+2026-11-21T17:57:08.0851635Z ##[group]Setting up auth
+2026-11-21T17:57:08.0853248Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-11-21T17:57:08.0858260Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-11-21T17:57:08.2001053Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-21T17:57:08.2166963Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-11-21T17:57:08.7004398Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-21T17:57:08.7299938Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-11-21T17:57:09.0889538Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-11-21T17:57:09.1098622Z ##[endgroup]
+2026-11-21T17:57:09.1099123Z ##[group]Fetching the repository
+2026-11-21T17:57:09.1110025Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b2b8357abac4d024c86796082d3aa13751c2c726:refs/remotes/origin/main
+2026-11-21T17:57:15.0799040Z From https://github.com/shubhamcodez/prometheus
+2026-11-21T17:57:15.0878671Z  * [new ref]         b2b8357abac4d024c86796082d3aa13751c2c726 -> origin/main
+2026-11-21T17:57:15.0890461Z ##[endgroup]
+2026-11-21T17:57:15.0890824Z ##[group]Determining the checkout info
+2026-11-21T17:57:15.0891191Z ##[endgroup]
+2026-11-21T17:57:15.0891494Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-11-21T17:57:15.1165606Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-11-21T17:57:15.1354165Z ##[group]Checking out the ref
+2026-11-21T17:57:15.1360011Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+2026-11-21T17:57:16.2090269Z Updating files:  76% (1565/2044)
+2026-11-21T17:57:16.3063204Z Updating files:  77% (1574/2044)
+2026-11-21T17:57:16.3871891Z Updating files:  78% (1595/2044)
+2026-11-21T17:57:16.4731216Z Updating files:  79% (1615/2044)
+2026-11-21T17:57:16.5541484Z Updating files:  80% (1636/2044)
+2026-11-21T17:57:16.6560946Z Updating files:  81% (1656/2044)
+2026-11-21T17:57:16.7022956Z Updating files:  82% (1677/2044)
+2026-11-21T17:57:16.7763939Z Updating files:  83% (1697/2044)
+2026-11-21T17:57:16.8291219Z Updating files:  84% (1717/2044)
+2026-11-21T17:57:16.8669574Z Updating files:  85% (1738/2044)
+2026-11-21T17:57:16.9097112Z Updating files:  86% (1758/2044)
+2026-11-21T17:57:16.9276465Z Updating files:  87% (1779/2044)
+2026-11-21T17:57:16.9522352Z Updating files:  88% (1799/2044)
+2026-11-21T17:57:16.9753831Z Updating files:  89% (1820/2044)
+2026-11-21T17:57:17.0164581Z Updating files:  90% (1840/2044)
+2026-11-21T17:57:17.0474629Z Updating files:  91% (1861/2044)
+2026-11-21T17:57:17.0807347Z Updating files:  92% (1881/2044)
+2026-11-21T17:57:17.0995337Z Updating files:  93% (1901/2044)
+2026-11-21T17:57:17.1137219Z Updating files:  94% (1922/2044)
+2026-11-21T17:57:17.1148394Z Updating files:  95% (1942/2044)
+2026-11-21T17:57:17.1158294Z Updating files:  96% (1963/2044)
+2026-11-21T17:57:17.1179205Z Updating files:  97% (1983/2044)
+2026-11-21T17:57:17.1233707Z Updating files:  98% (2004/2044)
+2026-11-21T17:57:17.1275060Z Updating files:  99% (2024/2044)
+2026-11-21T17:57:17.1275511Z Updating files: 100% (2044/2044)
+2026-11-21T17:57:17.1275742Z Updating files: 100% (2044/2044), done.
+2026-11-21T17:57:17.1358597Z Switched to a new branch 'main'
+2026-11-21T17:57:17.1424278Z branch 'main' set up to track 'origin/main'.
+2026-11-21T17:57:17.1675362Z ##[endgroup]
+2026-11-21T17:57:17.1992650Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-11-21T17:57:17.2174324Z b2b8357abac4d024c86796082d3aa13751c2c726
+2026-11-21T17:57:17.2458557Z ##[group]Run actions/setup-python@v5
+2026-11-21T17:57:17.2458763Z with:
+2026-11-21T17:57:17.2458891Z   python-version: 3.12
+2026-11-21T17:57:17.2459044Z   check-latest: false
+2026-11-21T17:57:17.2460357Z   token: ***
+2026-11-21T17:57:17.2460477Z   update-environment: true
+2026-11-21T17:57:17.2460611Z   allow-prereleases: false
+2026-11-21T17:57:17.2460744Z   freethreaded: false
+2026-11-21T17:57:17.2460860Z ##[endgroup]
+2026-11-21T17:57:17.3508401Z ##[group]Installed versions
+2026-11-21T17:57:17.6455544Z (node:6148) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T17:57:17.6456311Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T17:57:17.6456936Z Successfully set up CPython (3.12.10)
+2026-11-21T17:57:17.6460454Z ##[endgroup]
+2026-11-21T17:57:17.6676171Z ##[group]Run actions/setup-node@v4
+2026-11-21T17:57:17.6676367Z with:
+2026-11-21T17:57:17.6676503Z   node-version: 22
+2026-11-21T17:57:17.6676615Z   always-auth: false
+2026-11-21T17:57:17.6676729Z   check-latest: false
+2026-11-21T17:57:17.6678002Z   token: ***
+2026-11-21T17:57:17.6678107Z env:
+2026-11-21T17:57:17.6678267Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:17.6678552Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:57:17.6678808Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:17.6679030Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:17.6679260Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:17.6679438Z ##[endgroup]
+2026-11-21T17:57:17.7915288Z Found in cache @ C:\hostedtoolcache\windows\node\22.23.5\x64
+2026-11-21T17:57:17.7919902Z (node:7416) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T17:57:17.7920586Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T17:57:17.7922257Z ##[group]Environment details
+2026-11-21T17:57:22.5543158Z node: v22.23.5
+2026-11-21T17:57:22.5543624Z npm: 10.9.9
+2026-11-21T17:57:22.5543907Z yarn: 1.22.22
+2026-11-21T17:57:22.5544725Z ##[endgroup]
+2026-11-21T17:57:22.5749711Z ##[group]Run python -m pip install --upgrade pip poetry
+2026-11-21T17:57:22.5750124Z [36;1mpython -m pip install --upgrade pip poetry[0m
+2026-11-21T17:57:22.5850484Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-21T17:57:22.5850793Z env:
+2026-11-21T17:57:22.5851027Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:22.5851415Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:57:22.5851796Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:22.5852135Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:22.5852475Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:22.5852947Z ##[endgroup]
+2026-11-21T17:57:26.8102223Z Requirement already satisfied: pip in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (26.3)
+2026-11-21T17:57:27.1024378Z Collecting poetry
+2026-11-21T17:57:27.2112406Z   Downloading poetry-2.5.2-py3-none-any.whl.metadata (7.6 kB)
+2026-11-21T17:57:27.2665688Z Collecting build<2.0.0,>=1.2.1 (from poetry)
+2026-11-21T17:57:27.2702742Z   Downloading build-1.6.1-py3-none-any.whl.metadata (5.6 kB)
+2026-11-21T17:57:27.3080571Z Collecting cachecontrol<0.15.0,>=0.14.0 (from cachecontrol[filecache]<0.15.0,>=0.14.0->poetry)
+2026-11-21T17:57:27.3113432Z   Downloading cachecontrol-0.14.4-py3-none-any.whl.metadata (3.1 kB)
+2026-11-21T17:57:27.3490878Z Collecting cleo<3.0.0,>=2.1.0 (from poetry)
+2026-11-21T17:57:27.3526216Z   Downloading cleo-2.1.0-py3-none-any.whl.metadata (12 kB)
+2026-11-21T17:57:27.4781714Z Collecting dulwich<2,>=0.25.0 (from poetry)
+2026-11-21T17:57:27.4818260Z   Downloading dulwich-1.2.21-cp312-cp312-win_amd64.whl.metadata (6.4 kB)
+2026-11-21T17:57:27.5208089Z Collecting fastjsonschema<3.0.0,>=2.18.0 (from poetry)
+2026-11-21T17:57:27.5242099Z   Downloading fastjsonschema-2.22.3-py3-none-any.whl.metadata (2.1 kB)
+2026-11-21T17:57:27.5624838Z Collecting findpython<0.9.0,>=0.6.2 (from poetry)
+2026-11-21T17:57:27.5659931Z   Downloading findpython-0.8.0-py3-none-any.whl.metadata (5.4 kB)
+2026-11-21T17:57:27.6048914Z Collecting installer<2.0.0,>=0.7.0 (from poetry)
+2026-11-21T17:57:27.6083768Z   Downloading installer-1.1.0-py3-none-any.whl.metadata (1.3 kB)
+2026-11-21T17:57:27.6542424Z Collecting keyring<26.0.0,>=25.1.0 (from poetry)
+2026-11-21T17:57:27.6579863Z   Downloading keyring-25.7.0-py3-none-any.whl.metadata (21 kB)
+2026-11-21T17:57:27.6814218Z Requirement already satisfied: packaging>=24.2 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from poetry) (26.3)
+2026-11-21T17:57:27.7050841Z Collecting pbs-installer>=2025.6.10 (from pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:27.7087584Z   Downloading pbs_installer-2026.10.25-py3-none-any.whl.metadata (1.2 kB)
+2026-11-21T17:57:27.7488285Z Collecting pkginfo<3.0,>=1.12 (from poetry)
+2026-11-21T17:57:27.7521100Z   Downloading pkginfo-2.0-py3-none-any.whl.metadata (1.8 kB)
+2026-11-21T17:57:27.7688729Z Requirement already satisfied: platformdirs<5,>=3.0.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from poetry) (4.14.5)
+2026-11-21T17:57:27.7906814Z Collecting poetry-core==2.5.0 (from poetry)
+2026-11-21T17:57:27.7946640Z   Downloading poetry_core-2.5.0-py3-none-any.whl.metadata (3.8 kB)
+2026-11-21T17:57:27.8329904Z Collecting pyproject-hooks<2.0.0,>=1.0.0 (from poetry)
+2026-11-21T17:57:27.8367229Z   Downloading pyproject_hooks-1.3.3-py3-none-any.whl.metadata (1.3 kB)
+2026-11-21T17:57:27.8771769Z Collecting requests<3.0,>=2.26 (from poetry)
+2026-11-21T17:57:27.8810080Z   Downloading requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
+2026-11-21T17:57:27.9245609Z Collecting requests-toolbelt<2.0.0,>=1.0.0 (from poetry)
+2026-11-21T17:57:27.9298539Z   Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl.metadata (14 kB)
+2026-11-21T17:57:27.9693451Z Collecting shellingham<2.0,>=1.5 (from poetry)
+2026-11-21T17:57:27.9750809Z   Downloading shellingham-1.5.4-py2.py3-none-any.whl.metadata (3.5 kB)
+2026-11-21T17:57:28.0138241Z Collecting tomlkit<1.0.0,>=0.11.4 (from poetry)
+2026-11-21T17:57:28.0173717Z   Downloading tomlkit-0.15.2-py3-none-any.whl.metadata (3.4 kB)
+2026-11-21T17:57:28.0727859Z Collecting trove-classifiers>=2022.5.19 (from poetry)
+2026-11-21T17:57:28.0794208Z   Downloading trove_classifiers-2026.9.21.13-py3-none-any.whl.metadata (2.4 kB)
+2026-11-21T17:57:28.1337449Z Collecting virtualenv>=20.26.6 (from poetry)
+2026-11-21T17:57:28.1370781Z   Downloading virtualenv-21.15.11-py3-none-any.whl.metadata (4.1 kB)
+2026-11-21T17:57:28.1566706Z Requirement already satisfied: colorama in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from build<2.0.0,>=1.2.1->poetry) (0.4.6)
+2026-11-21T17:57:28.2151464Z Collecting msgpack<2.0.0,>=0.5.2 (from cachecontrol<0.15.0,>=0.14.0->cachecontrol[filecache]<0.15.0,>=0.14.0->poetry)
+2026-11-21T17:57:28.2192168Z   Downloading msgpack-1.2.4-cp312-cp312-win_amd64.whl.metadata (8.5 kB)
+2026-11-21T17:57:28.2379385Z Requirement already satisfied: filelock>=3.8.0 in C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages (from cachecontrol[filecache]<0.15.0,>=0.14.0->poetry) (4.2.10)
+2026-11-21T17:57:28.2570142Z Collecting crashtest<0.5.0,>=0.4.1 (from cleo<3.0.0,>=2.1.0->poetry)
+2026-11-21T17:57:28.2605169Z   Downloading crashtest-0.4.1-py3-none-any.whl.metadata (1.1 kB)
+2026-11-21T17:57:28.5676286Z Collecting rapidfuzz<4.0.0,>=3.0.0 (from cleo<3.0.0,>=2.1.0->poetry)
+2026-11-21T17:57:28.5718667Z   Downloading rapidfuzz-3.14.6-cp312-cp312-win_amd64.whl.metadata (12 kB)
+2026-11-21T17:57:28.6145088Z Collecting urllib3>=2.2.2 (from dulwich<2,>=0.25.0->poetry)
+2026-11-21T17:57:28.6222514Z   Downloading urllib3-2.8.0-py3-none-any.whl.metadata (7.4 kB)
+2026-11-21T17:57:28.6636032Z Collecting pywin32-ctypes>=0.2.0 (from keyring<26.0.0,>=25.1.0->poetry)
+2026-11-21T17:57:28.6677377Z   Downloading pywin32_ctypes-0.2.3-py3-none-any.whl.metadata (3.9 kB)
+2026-11-21T17:57:28.7057252Z Collecting jaraco.classes (from keyring<26.0.0,>=25.1.0->poetry)
+2026-11-21T17:57:28.7100543Z   Downloading jaraco.classes-3.4.0-py3-none-any.whl.metadata (2.6 kB)
+2026-11-21T17:57:28.7604723Z Collecting jaraco.functools (from keyring<26.0.0,>=25.1.0->poetry)
+2026-11-21T17:57:28.7639194Z   Downloading jaraco_functools-4.6.0-py3-none-any.whl.metadata (2.9 kB)
+2026-11-21T17:57:28.8046887Z Collecting jaraco.context (from keyring<26.0.0,>=25.1.0->poetry)
+2026-11-21T17:57:28.8082691Z   Downloading jaraco_context-6.1.2-py3-none-any.whl.metadata (4.2 kB)
+2026-11-21T17:57:28.9170835Z Collecting charset_normalizer<4,>=2 (from requests<3.0,>=2.26->poetry)
+2026-11-21T17:57:28.9211231Z   Downloading charset_normalizer-3.5.2-cp312-cp312-win_amd64.whl.metadata (47 kB)
+2026-11-21T17:57:28.9651584Z Collecting idna<4,>=2.5 (from requests<3.0,>=2.26->poetry)
+2026-11-21T17:57:28.9732101Z   Downloading idna-3.20-py3-none-any.whl.metadata (7.2 kB)
+2026-11-21T17:57:29.0534480Z Collecting certifi>=2023.5.7 (from requests<3.0,>=2.26->poetry)
+2026-11-21T17:57:29.0630204Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-11-21T17:57:29.1441067Z Collecting httpx2<3,>=2.14.0 (from pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.1517412Z   Downloading httpx2-2.16.2-py3-none-any.whl.metadata (10.0 kB)
+2026-11-21T17:57:29.2250650Z Collecting backports.zstd>=1.0.0 (from pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.2294066Z   Downloading backports_zstd-1.8.0-cp312-cp312-win_amd64.whl.metadata (7.0 kB)
+2026-11-21T17:57:29.2765501Z Collecting anyio>=4.10 (from httpx2<3,>=2.14.0->pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.2803711Z   Downloading anyio-4.16.0-py3-none-any.whl.metadata (4.7 kB)
+2026-11-21T17:57:29.3203389Z Collecting httpcore2==2.16.2 (from httpx2<3,>=2.14.0->pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.3263777Z   Downloading httpcore2-2.16.2-py3-none-any.whl.metadata (28 kB)
+2026-11-21T17:57:29.3650554Z Collecting truststore>=0.10 (from httpx2<3,>=2.14.0->pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.3702190Z   Downloading truststore-0.10.5-py3-none-any.whl.metadata (4.5 kB)
+2026-11-21T17:57:29.4130535Z Collecting typing-extensions>=4.5.0 (from httpx2<3,>=2.14.0->pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.4206369Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-11-21T17:57:29.4600927Z Collecting h11>=0.16 (from httpcore2==2.16.2->httpx2<3,>=2.14.0->pbs-installer[download,install]>=2025.6.10->poetry)
+2026-11-21T17:57:29.4642997Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-11-21T17:57:29.5078693Z Collecting distlib<1,>=0.4.3 (from virtualenv>=20.26.6->poetry)
+2026-11-21T17:57:29.5114986Z   Downloading distlib-0.4.4-py2.py3-none-any.whl.metadata (5.3 kB)
+2026-11-21T17:57:29.5581837Z Collecting python-discovery>=1.6.1 (from virtualenv>=20.26.6->poetry)
+2026-11-21T17:57:29.5630550Z   Downloading python_discovery-1.9.6-py3-none-any.whl.metadata (4.2 kB)
+2026-11-21T17:57:29.6180598Z Collecting more-itertools (from jaraco.classes->keyring<26.0.0,>=25.1.0->poetry)
+2026-11-21T17:57:29.6218639Z   Downloading more_itertools-11.2.1-py3-none-any.whl.metadata (42 kB)
+2026-11-21T17:57:29.6510563Z Downloading poetry-2.5.2-py3-none-any.whl (307 kB)
+2026-11-21T17:57:29.6778828Z Downloading poetry_core-2.5.0-py3-none-any.whl (413 kB)
+2026-11-21T17:57:29.7072622Z Downloading build-1.6.1-py3-none-any.whl (31 kB)
+2026-11-21T17:57:29.7246892Z Downloading cachecontrol-0.14.4-py3-none-any.whl (22 kB)
+2026-11-21T17:57:29.7451953Z Downloading cleo-2.1.0-py3-none-any.whl (78 kB)
+2026-11-21T17:57:29.7634308Z Downloading crashtest-0.4.1-py3-none-any.whl (7.6 kB)
+2026-11-21T17:57:29.7839183Z Downloading dulwich-1.2.21-cp312-cp312-win_amd64.whl (1.1 MB)
+2026-11-21T17:57:29.8264417Z    ---------------------------------------- 1.1/1.1 MB 18.4 MB/s  0:00:00
+2026-11-21T17:57:29.8298498Z Downloading fastjsonschema-2.22.3-py3-none-any.whl (28 kB)
+2026-11-21T17:57:29.8568525Z Downloading findpython-0.8.0-py3-none-any.whl (21 kB)
+2026-11-21T17:57:29.8756085Z Downloading installer-1.1.0-py3-none-any.whl (464 kB)
+2026-11-21T17:57:29.9047435Z Downloading keyring-25.7.0-py3-none-any.whl (39 kB)
+2026-11-21T17:57:29.9275210Z Downloading msgpack-1.2.4-cp312-cp312-win_amd64.whl (77 kB)
+2026-11-21T17:57:29.9493915Z Downloading pkginfo-2.0-py3-none-any.whl (16 kB)
+2026-11-21T17:57:29.9678417Z Downloading pyproject_hooks-1.3.3-py3-none-any.whl (10 kB)
+2026-11-21T17:57:29.9906543Z Downloading rapidfuzz-3.14.6-cp312-cp312-win_amd64.whl (1.7 MB)
+2026-11-21T17:57:30.0651117Z    ---------------------------------------- 1.7/1.7 MB 18.8 MB/s  0:00:00
+2026-11-21T17:57:30.0753483Z Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+2026-11-21T17:57:30.0966036Z Downloading charset_normalizer-3.5.2-cp312-cp312-win_amd64.whl (207 kB)
+2026-11-21T17:57:30.1281727Z Downloading idna-3.20-py3-none-any.whl (69 kB)
+2026-11-21T17:57:30.1697517Z Downloading requests_toolbelt-1.0.0-py2.py3-none-any.whl (54 kB)
+2026-11-21T17:57:30.1973767Z Downloading shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)
+2026-11-21T17:57:30.2329280Z Downloading tomlkit-0.15.2-py3-none-any.whl (52 kB)
+2026-11-21T17:57:30.2503400Z Downloading urllib3-2.8.0-py3-none-any.whl (135 kB)
+2026-11-21T17:57:30.2709830Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-11-21T17:57:30.2915433Z Downloading pbs_installer-2026.10.25-py3-none-any.whl (109 kB)
+2026-11-21T17:57:30.3137661Z Downloading httpx2-2.16.2-py3-none-any.whl (97 kB)
+2026-11-21T17:57:30.3338119Z Downloading httpcore2-2.16.2-py3-none-any.whl (85 kB)
+2026-11-21T17:57:30.3590569Z Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+2026-11-21T17:57:30.3805999Z Downloading backports_zstd-1.8.0-cp312-cp312-win_amd64.whl (330 kB)
+2026-11-21T17:57:30.4081396Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-11-21T17:57:30.4265215Z Downloading pywin32_ctypes-0.2.3-py3-none-any.whl (30 kB)
+2026-11-21T17:57:30.4538984Z Downloading trove_classifiers-2026.9.21.13-py3-none-any.whl (14 kB)
+2026-11-21T17:57:30.4732118Z Downloading truststore-0.10.5-py3-none-any.whl (19 kB)
+2026-11-21T17:57:30.5004979Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-11-21T17:57:30.5251559Z Downloading virtualenv-21.15.11-py3-none-any.whl (5.7 MB)
+2026-11-21T17:57:30.6041694Z    ---------------------------------------- 5.7/5.7 MB 70.3 MB/s  0:00:00
+2026-11-21T17:57:30.6117790Z Downloading distlib-0.4.4-py2.py3-none-any.whl (472 kB)
+2026-11-21T17:57:30.6423667Z Downloading python_discovery-1.9.6-py3-none-any.whl (98 kB)
+2026-11-21T17:57:30.6624795Z Downloading jaraco.classes-3.4.0-py3-none-any.whl (6.8 kB)
+2026-11-21T17:57:30.6830413Z Downloading jaraco_context-6.1.2-py3-none-any.whl (7.9 kB)
+2026-11-21T17:57:30.7024507Z Downloading jaraco_functools-4.6.0-py3-none-any.whl (11 kB)
+2026-11-21T17:57:30.7208584Z Downloading more_itertools-11.2.1-py3-none-any.whl (74 kB)
+2026-11-21T17:57:31.0722109Z Installing collected packages: trove-classifiers, distlib, urllib3, typing-extensions, truststore, tomlkit, shellingham, rapidfuzz, pywin32-ctypes, python-discovery, pyproject-hooks, poetry-core, pkginfo, pbs-installer, msgpack, more-itertools, jaraco.context, installer, idna, h11, findpython, fastjsonschema, crashtest, charset_normalizer, certifi, backports.zstd, virtualenv, requests, jaraco.functools, jaraco.classes, httpcore2, dulwich, cleo, build, anyio, requests-toolbelt, keyring, httpx2, cachecontrol, poetry
+2026-11-21T17:57:37.3364572Z 
+2026-11-21T17:57:37.3389384Z Successfully installed anyio-4.16.0 backports.zstd-1.8.0 build-1.6.1 cachecontrol-0.14.4 certifi-2026.11.20 charset_normalizer-3.5.2 cleo-2.1.0 crashtest-0.4.1 distlib-0.4.4 dulwich-1.2.21 fastjsonschema-2.22.3 findpython-0.8.0 h11-0.16.0 httpcore2-2.16.2 httpx2-2.16.2 idna-3.20 installer-1.1.0 jaraco.classes-3.4.0 jaraco.context-6.1.2 jaraco.functools-4.6.0 keyring-25.7.0 more-itertools-11.2.1 msgpack-1.2.4 pbs-installer-2026.10.25 pkginfo-2.0 poetry-2.5.2 poetry-core-2.5.0 pyproject-hooks-1.3.3 python-discovery-1.9.6 pywin32-ctypes-0.2.3 rapidfuzz-3.14.6 requests-2.34.2 requests-toolbelt-1.0.0 shellingham-1.5.4 tomlkit-0.15.2 trove-classifiers-2026.9.21.13 truststore-0.10.5 typing-extensions-4.16.0 urllib3-2.8.0 virtualenv-21.15.11
+2026-11-21T17:57:37.5078542Z ##[group]Run poetry install --no-interaction --no-ansi
+2026-11-21T17:57:37.5078822Z [36;1mpoetry install --no-interaction --no-ansi[0m
+2026-11-21T17:57:37.5101385Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-21T17:57:37.5101570Z env:
+2026-11-21T17:57:37.5101723Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:37.5101980Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:57:37.5102222Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:37.5102432Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:37.5102642Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:57:37.5102813Z ##[endgroup]
+2026-11-21T17:57:38.4966235Z Creating virtualenv prometheus-backend-KEQ-Xzuq-py3.12 in C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs
+2026-11-21T17:57:39.9168112Z Installing dependencies from lock file
+2026-11-21T17:57:40.0351454Z 
+2026-11-21T17:57:40.0352076Z Package operations: 120 installs, 0 updates, 0 removals
+2026-11-21T17:57:40.0352426Z 
+2026-11-21T17:57:40.0356156Z   - Installing altgraph (0.17.5)
+2026-11-21T17:57:40.0360955Z   - Installing annotated-doc (0.0.4)
+2026-11-21T17:57:40.0369992Z   - Installing annotated-types (0.7.0)
+2026-11-21T17:57:40.0377032Z   - Installing anyio (4.15.1)
+2026-11-21T17:57:40.0383033Z   - Installing beautifulsoup4 (4.15.0)
+2026-11-21T17:57:40.0418893Z   - Installing certifi (2026.10.23)
+2026-11-21T17:57:41.3167089Z   - Installing cffi (2.1.1)
+2026-11-21T17:57:41.3170012Z   - Installing charset-normalizer (3.4.6)
+2026-11-21T17:57:41.3175571Z   - Installing chess (1.11.2)
+2026-11-21T17:57:41.3175987Z   - Installing click (8.3.1)
+2026-11-21T17:57:41.3568676Z   - Installing colorama (0.4.6)
+2026-11-21T17:57:41.3711039Z   - Installing contourpy (1.3.3)
+2026-11-21T17:57:41.3938686Z   - Installing curl-cffi (0.16.3)
+2026-11-21T17:57:41.4118632Z   - Installing cycler (0.12.1)
+2026-11-21T17:57:41.4402249Z   - Installing ddgs (9.16.0)
+2026-11-21T17:57:41.4559792Z   - Installing defusedxml (0.7.1)
+2026-11-21T17:57:41.5096689Z   - Installing distro (1.9.0)
+2026-11-21T17:57:41.5175289Z   - Installing et-xmlfile (2.0.0)
+2026-11-21T17:57:41.5874780Z   - Installing fastapi (0.162.0)
+2026-11-21T17:57:41.5876928Z   - Installing filelock (4.2.4)
+2026-11-21T17:57:41.6056571Z   - Installing fonttools (4.65.0)
+2026-11-21T17:57:41.6258856Z   - Installing fsspec (2026.9.0)
+2026-11-21T17:57:41.6954904Z   - Installing greenlet (3.5.6)
+2026-11-21T17:57:41.7252475Z   - Installing h11 (0.16.0)
+2026-11-21T17:57:41.8374055Z   - Installing hf-xet (1.6.0)
+2026-11-21T17:57:41.8423504Z   - Installing httpcore (1.0.9)
+2026-11-21T17:57:42.1206071Z   - Installing httpcore2 (2.16.0)
+2026-11-21T17:57:42.1750260Z   - Installing httptools (0.7.1)
+2026-11-21T17:57:42.2372458Z   - Installing httpx (0.28.1)
+2026-11-21T17:57:42.2709215Z   - Installing httpx2 (2.16.0)
+2026-11-21T17:57:42.3004834Z   - Installing huggingface-hub (1.16.1)
+2026-11-21T17:57:42.3282642Z   - Installing idna (3.20)
+2026-11-21T17:57:42.3798831Z   - Installing iniconfig (2.3.1)
+2026-11-21T17:57:42.4474933Z   - Installing jiter (0.18.0)
+2026-11-21T17:57:42.4718914Z   - Installing jsonpatch (1.33)
+2026-11-21T17:57:42.4842493Z   - Installing jsonpointer (3.0.0)
+2026-11-21T17:57:42.5421658Z   - Installing kiwisolver (1.5.1)
+2026-11-21T17:57:42.5601604Z   - Installing langchain-core (1.7.0)
+2026-11-21T17:57:42.5729295Z   - Installing langchain-openai (1.7.2)
+2026-11-21T17:57:42.6718742Z   - Installing langchain-protocol (0.0.20)
+2026-11-21T17:57:42.9264262Z   - Installing langgraph (1.2.17)
+2026-11-21T17:57:42.9480534Z   - Installing langgraph-checkpoint (4.3.0)
+2026-11-21T17:57:43.1139351Z   - Installing langgraph-prebuilt (1.1.1)
+2026-11-21T17:57:43.2064056Z   - Installing langgraph-sdk (0.4.9)
+2026-11-21T17:57:44.5477805Z   - Installing langsmith (0.14.12)
+2026-11-21T17:57:44.7849705Z   - Installing lxml (6.1.3)
+2026-11-21T17:57:45.1285367Z   - Installing markdown-it-py (4.2.0)
+2026-11-21T17:57:45.1722979Z   - Installing matplotlib (3.11.2)
+2026-11-21T17:57:45.1849753Z   - Installing mdurl (0.1.2)
+2026-11-21T17:57:45.2379694Z   - Installing mouseinfo (0.1.3)
+2026-11-21T17:57:45.4068798Z   - Installing mss (10.1.0)
+2026-11-21T17:57:45.5444940Z   - Installing multitasking (0.0.13)
+2026-11-21T17:57:45.6136685Z   - Installing numpy (2.4.6)
+2026-11-21T17:57:45.7363886Z   - Installing openai (3.37.0)
+2026-11-21T17:57:47.2522264Z   - Installing openpyxl (3.1.5)
+2026-11-21T17:57:49.9285294Z   - Installing opentelemetry-api (1.45.1)
+2026-11-21T17:57:50.4338945Z   - Installing orjson (3.11.7)
+2026-11-21T17:57:50.4928913Z   - Installing ormsgpack (1.12.2)
+2026-11-21T17:57:50.8949501Z   - Installing packaging (26.0)
+2026-11-21T17:57:51.0718135Z   - Installing pandas (3.0.6)
+2026-11-21T17:57:51.1304714Z   - Installing peewee (4.5.1)
+2026-11-21T17:57:51.3093650Z   - Installing pefile (2024.8.26)
+2026-11-21T17:57:51.4248303Z   - Installing pillow (13.0.0)
+2026-11-21T17:57:51.4705517Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpodk9m1hk\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:57:51.4712238Z   warnings.warn(msg)
+2026-11-21T17:57:51.4713090Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpodk9m1hk\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:57:51.4713766Z !!
+2026-11-21T17:57:51.4713916Z 
+2026-11-21T17:57:51.4714144Z         ********************************************************************************
+2026-11-21T17:57:51.4715440Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:57:51.4716950Z 
+2026-11-21T17:57:51.4717314Z         License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)
+2026-11-21T17:57:51.4717668Z 
+2026-11-21T17:57:51.4721302Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:57:51.4721980Z         ********************************************************************************
+2026-11-21T17:57:51.4722273Z 
+2026-11-21T17:57:51.4722420Z !!
+2026-11-21T17:57:51.4757819Z   self._finalize_license_expression()
+2026-11-21T17:57:53.1896500Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2zcqqxsc\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:57:53.1917284Z   warnings.warn(msg)
+2026-11-21T17:57:53.1919358Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2zcqqxsc\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:57:53.1976076Z !!
+2026-11-21T17:57:53.2023976Z 
+2026-11-21T17:57:53.2040520Z         ********************************************************************************
+2026-11-21T17:57:53.2361791Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:57:53.2365083Z 
+2026-11-21T17:57:53.2414260Z         License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)
+2026-11-21T17:57:53.2452322Z 
+2026-11-21T17:57:53.2468964Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:57:53.2583365Z         ********************************************************************************
+2026-11-21T17:57:53.2584038Z 
+2026-11-21T17:57:53.2584295Z !!
+2026-11-21T17:57:53.2593257Z   self._finalize_license_expression()
+2026-11-21T17:57:53.5675856Z   - Installing platformdirs (4.11.11)
+2026-11-21T17:57:53.6767316Z   - Installing playwright (1.65.2)
+2026-11-21T17:57:53.9007814Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpodk9m1hk\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:57:53.9024710Z   warnings.warn(msg)
+2026-11-21T17:57:53.9042502Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpodk9m1hk\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:57:53.9123108Z !!
+2026-11-21T17:57:53.9249836Z 
+2026-11-21T17:57:53.9278715Z         ********************************************************************************
+2026-11-21T17:57:53.9288684Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:57:53.9514767Z 
+2026-11-21T17:57:53.9903507Z         License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)
+2026-11-21T17:57:54.0095517Z 
+2026-11-21T17:57:54.0431476Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:57:54.0443718Z         ********************************************************************************
+2026-11-21T17:57:54.0448000Z 
+2026-11-21T17:57:54.0448235Z !!
+2026-11-21T17:57:54.0666959Z   self._finalize_license_expression()
+2026-11-21T17:57:54.1511995Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2zcqqxsc\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:57:54.1527309Z   warnings.warn(msg)
+2026-11-21T17:57:54.1547319Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2zcqqxsc\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:57:54.1553414Z !!
+2026-11-21T17:57:54.1553676Z 
+2026-11-21T17:57:54.1553931Z         ********************************************************************************
+2026-11-21T17:57:54.1554498Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:57:54.1554927Z 
+2026-11-21T17:57:54.1555256Z         License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)
+2026-11-21T17:57:54.1563116Z 
+2026-11-21T17:57:54.1587415Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:57:54.1599275Z         ********************************************************************************
+2026-11-21T17:57:54.1630696Z 
+2026-11-21T17:57:54.1642906Z !!
+2026-11-21T17:57:54.1643247Z   self._finalize_license_expression()
+2026-11-21T17:57:54.1873462Z   - Installing pluggy (1.7.0)
+2026-11-21T17:57:54.5909820Z   - Installing primp (2.0.1)
+2026-11-21T17:57:54.6061552Z   - Installing protobuf (7.36.2)
+2026-11-21T17:57:54.7193747Z   - Installing pyautogui (0.9.54)
+2026-11-21T17:57:54.8501934Z   - Installing pycparser (3.0)
+2026-11-21T17:57:54.8523855Z   - Installing pydantic (2.12.5)
+2026-11-21T17:57:54.9934985Z   - Installing pydantic-core (2.41.5)
+2026-11-21T17:57:55.1709764Z   - Installing pygetwindow (0.0.9)
+2026-11-21T17:57:55.3458215Z   - Installing pygments (2.21.0)
+2026-11-21T17:57:58.9565373Z   - Installing pyinstaller (6.22.3)
+2026-11-21T17:57:59.0336208Z   - Installing pyinstaller-hooks-contrib (2026.7)
+2026-11-21T17:58:00.1680605Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp4lyfpkyl\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:00.1681531Z   warnings.warn(msg)
+2026-11-21T17:58:00.1682367Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp4lyfpkyl\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:00.1683075Z !!
+2026-11-21T17:58:00.1683235Z 
+2026-11-21T17:58:00.1683726Z         ********************************************************************************
+2026-11-21T17:58:00.1684298Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:00.1684862Z 
+2026-11-21T17:58:00.1685221Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:00.1685487Z 
+2026-11-21T17:58:00.1685857Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:00.1686625Z         ********************************************************************************
+2026-11-21T17:58:00.1686898Z 
+2026-11-21T17:58:00.1687031Z !!
+2026-11-21T17:58:00.1687292Z   self._finalize_license_expression()
+2026-11-21T17:58:00.3373711Z   - Installing pymsgbox (2.0.1)
+2026-11-21T17:58:00.4199582Z   - Installing pymupdf (1.28.2)
+2026-11-21T17:58:00.7363767Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpxbbixktm\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:00.7364610Z   warnings.warn(msg)
+2026-11-21T17:58:00.7365451Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpxbbixktm\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:00.7366117Z !!
+2026-11-21T17:58:00.7366293Z 
+2026-11-21T17:58:00.7366524Z         ********************************************************************************
+2026-11-21T17:58:00.7367359Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:00.7367916Z 
+2026-11-21T17:58:00.7368189Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:00.7368593Z 
+2026-11-21T17:58:00.7368973Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:00.7369539Z         ********************************************************************************
+2026-11-21T17:58:00.7369812Z 
+2026-11-21T17:58:00.7369947Z !!
+2026-11-21T17:58:00.7370203Z   self._finalize_license_expression()
+2026-11-21T17:58:00.9716011Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp4lyfpkyl\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:00.9721810Z   warnings.warn(msg)
+2026-11-21T17:58:00.9722741Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp4lyfpkyl\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:00.9723423Z !!
+2026-11-21T17:58:00.9723589Z 
+2026-11-21T17:58:00.9723827Z         ********************************************************************************
+2026-11-21T17:58:00.9724407Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:00.9724819Z 
+2026-11-21T17:58:00.9725277Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:00.9725528Z 
+2026-11-21T17:58:00.9725928Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:00.9726499Z         ********************************************************************************
+2026-11-21T17:58:00.9726777Z 
+2026-11-21T17:58:00.9726910Z !!
+2026-11-21T17:58:00.9727183Z   self._finalize_license_expression()
+2026-11-21T17:58:01.5443239Z   - Installing pyparsing (3.3.2)
+2026-11-21T17:58:01.6458351Z   - Installing pyperclip (1.11.0)
+2026-11-21T17:58:01.6565278Z   - Installing pyrect (0.2.0)
+2026-11-21T17:58:01.7340188Z   - Installing pyscreeze (1.0.1)
+2026-11-21T17:58:01.7342097Z   - Installing pytest (9.2.0)
+2026-11-21T17:58:01.7349226Z   - Installing python-dateutil (2.9.0.post0)
+2026-11-21T17:58:01.7461591Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpxbbixktm\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:01.7464290Z   warnings.warn(msg)
+2026-11-21T17:58:01.7465142Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpxbbixktm\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:01.7465817Z !!
+2026-11-21T17:58:01.7469377Z 
+2026-11-21T17:58:01.7469661Z         ********************************************************************************
+2026-11-21T17:58:01.7470263Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:01.7484249Z 
+2026-11-21T17:58:01.7484837Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:01.7488473Z 
+2026-11-21T17:58:01.7494821Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:01.7500715Z         ********************************************************************************
+2026-11-21T17:58:01.7501049Z 
+2026-11-21T17:58:01.7501211Z !!
+2026-11-21T17:58:01.7501486Z   self._finalize_license_expression()
+2026-11-21T17:58:01.7645292Z   - Installing python-docx (1.2.0)
+2026-11-21T17:58:03.6641622Z   - Installing python-dotenv (1.2.2)
+2026-11-21T17:58:03.7118835Z   - Installing python-multipart (0.0.32)
+2026-11-21T17:58:04.6604370Z   - Installing python-pptx (1.0.2)
+2026-11-21T17:58:04.6980702Z   - Installing pytweening (1.2.0)
+2026-11-21T17:58:04.7867915Z   - Installing pytz (2026.3.post1)
+2026-11-21T17:58:04.8890996Z   - Installing pywin32-ctypes (0.2.3)
+2026-11-21T17:58:05.4669617Z   - Installing pywinpty (3.1.2)
+2026-11-21T17:58:05.5038174Z   - Installing pyyaml (6.0.3)
+2026-11-21T17:58:05.6883448Z   - Installing regex (2026.2.28)
+2026-11-21T17:58:05.6887928Z   - Installing requests (2.34.2)
+2026-11-21T17:58:05.7431570Z   - Installing requests-toolbelt (1.0.0)
+2026-11-21T17:58:05.7976727Z   - Installing rich (15.0.0)
+2026-11-21T17:58:07.2446134Z   - Installing setuptools (84.0.0)
+2026-11-21T17:58:07.4380988Z   - Installing shellingham (1.5.4)
+2026-11-21T17:58:07.5196469Z   - Installing six (1.17.0)
+2026-11-21T17:58:07.6149427Z   - Installing sniffio (1.3.1)
+2026-11-21T17:58:07.6974757Z   - Installing soupsieve (2.9.2)
+2026-11-21T17:58:08.2396111Z   - Installing starlette (1.10.0)
+2026-11-21T17:58:08.3889303Z   - Installing tenacity (9.1.4)
+2026-11-21T17:58:08.7331369Z   - Installing tiktoken (0.12.0)
+2026-11-21T17:58:08.9250879Z   - Installing tqdm (4.67.3)
+2026-11-21T17:58:08.9251510Z   - Installing truststore (0.10.5)
+2026-11-21T17:58:08.9966737Z   - Installing typer (0.27.2)
+2026-11-21T17:58:09.0669664Z   - Installing typing-extensions (4.16.0)
+2026-11-21T17:58:09.0978920Z   - Installing typing-inspection (0.4.2)
+2026-11-21T17:58:09.1742892Z   - Installing tzdata (2026.4)
+2026-11-21T17:58:09.5023816Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpv5l3lvt7\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:09.5140662Z   warnings.warn(msg)
+2026-11-21T17:58:09.5141280Z   - Installing urllib3 (2.8.0)
+2026-11-21T17:58:09.5425575Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpv5l3lvt7\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:09.5437344Z !!
+2026-11-21T17:58:09.5450056Z 
+2026-11-21T17:58:09.5670988Z         ********************************************************************************
+2026-11-21T17:58:09.5769469Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:09.5770054Z   - Installing uuid-utils (0.14.1)
+2026-11-21T17:58:09.5802090Z 
+2026-11-21T17:58:09.5803966Z         License :: OSI Approved :: MIT License
+2026-11-21T17:58:09.5884235Z 
+2026-11-21T17:58:09.5934148Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:09.5973166Z         ********************************************************************************
+2026-11-21T17:58:09.6315415Z 
+2026-11-21T17:58:09.6318989Z   - Installing uvicorn (0.41.0)
+2026-11-21T17:58:09.6385036Z !!
+2026-11-21T17:58:09.6388435Z   self._finalize_license_expression()
+2026-11-21T17:58:09.6427705Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2n6iolm8\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:09.6428479Z   warnings.warn(msg)
+2026-11-21T17:58:09.6433730Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2n6iolm8\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:09.6439295Z !!
+2026-11-21T17:58:09.6440732Z 
+2026-11-21T17:58:09.6443682Z         ********************************************************************************
+2026-11-21T17:58:09.6444649Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:09.6451829Z 
+2026-11-21T17:58:09.6455201Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:09.6455523Z 
+2026-11-21T17:58:09.6455935Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:09.6457560Z         ********************************************************************************
+2026-11-21T17:58:09.6458060Z 
+2026-11-21T17:58:09.6458237Z !!
+2026-11-21T17:58:09.6458514Z   self._finalize_license_expression()
+2026-11-21T17:58:09.8028011Z   - Installing watchfiles (1.1.1)
+2026-11-21T17:58:09.8874988Z   - Installing websockets (16.0)
+2026-11-21T17:58:09.9130316Z   - Installing xlsxwriter (3.2.9)
+2026-11-21T17:58:09.9999203Z   - Installing xxhash (3.6.0)
+2026-11-21T17:58:10.0742551Z   - Installing yfinance (1.7.0)
+2026-11-21T17:58:10.1916254Z   - Installing zstandard (0.25.0)
+2026-11-21T17:58:10.4349840Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2n6iolm8\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:10.4375695Z   warnings.warn(msg)
+2026-11-21T17:58:10.4398930Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2n6iolm8\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:10.4413113Z !!
+2026-11-21T17:58:10.4565187Z 
+2026-11-21T17:58:10.4588412Z         ********************************************************************************
+2026-11-21T17:58:10.4620712Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:10.4648192Z 
+2026-11-21T17:58:10.4662681Z         License :: OSI Approved :: BSD License
+2026-11-21T17:58:10.4678879Z 
+2026-11-21T17:58:10.4728322Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:10.4788625Z         ********************************************************************************
+2026-11-21T17:58:10.4928007Z 
+2026-11-21T17:58:10.4963822Z !!
+2026-11-21T17:58:10.5413034Z   self._finalize_license_expression()
+2026-11-21T17:58:10.5473513Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp2n6iolm8\.venv\Lib\site-packages\setuptools\_distutils\cmd.py:119: BuildBackendWarning: bdist_wheel.universal is deprecated
+2026-11-21T17:58:10.5546026Z !!
+2026-11-21T17:58:10.5559014Z 
+2026-11-21T17:58:10.5565961Z         ********************************************************************************
+2026-11-21T17:58:10.5572391Z         With Python 2.7 end-of-life, support for building universal wheels
+2026-11-21T17:58:10.5580964Z         (i.e., wheels that support both Python 2 and Python 3)
+2026-11-21T17:58:10.5583416Z         is being obviated.
+2026-11-21T17:58:10.5584148Z         Please discontinue using this option, or if you still need it,
+2026-11-21T17:58:10.5603294Z         file an issue with pypa/setuptools describing your use case.
+2026-11-21T17:58:10.5609775Z 
+2026-11-21T17:58:10.5625964Z         This deprecation is overdue, please update your project and remove deprecated
+2026-11-21T17:58:10.5638509Z         calls to avoid build errors in the future.
+2026-11-21T17:58:10.5645299Z         ********************************************************************************
+2026-11-21T17:58:10.5647929Z 
+2026-11-21T17:58:10.5653859Z !!
+2026-11-21T17:58:10.5656678Z   self.finalize_options()
+2026-11-21T17:58:10.5667860Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpv5l3lvt7\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:10.5678202Z   warnings.warn(msg)
+2026-11-21T17:58:10.5679262Z C:\Users\RUNNER~1\AppData\Local\Temp\tmpv5l3lvt7\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:10.5679926Z !!
+2026-11-21T17:58:10.5680082Z 
+2026-11-21T17:58:10.5681710Z         ********************************************************************************
+2026-11-21T17:58:10.5682325Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:10.5682740Z 
+2026-11-21T17:58:10.5686900Z         License :: OSI Approved :: MIT License
+2026-11-21T17:58:10.5687218Z 
+2026-11-21T17:58:10.5687623Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:10.5705258Z         ********************************************************************************
+2026-11-21T17:58:10.5710038Z 
+2026-11-21T17:58:10.5710780Z !!
+2026-11-21T17:58:10.5727329Z   self._finalize_license_expression()
+2026-11-21T17:58:10.5761989Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:10.5771623Z   warnings.warn(msg)
+2026-11-21T17:58:10.5784196Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'requires_python'
+2026-11-21T17:58:10.5975899Z   warnings.warn(msg)
+2026-11-21T17:58:10.5995236Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:10.5996753Z !!
+2026-11-21T17:58:10.5996990Z 
+2026-11-21T17:58:10.5997235Z         ********************************************************************************
+2026-11-21T17:58:10.5997824Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:10.5998249Z 
+2026-11-21T17:58:10.5998509Z         License :: OSI Approved :: MIT License
+2026-11-21T17:58:10.5998772Z 
+2026-11-21T17:58:10.5999935Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:10.6000543Z         ********************************************************************************
+2026-11-21T17:58:10.6000823Z 
+2026-11-21T17:58:10.6000987Z !!
+2026-11-21T17:58:10.6001476Z   self._finalize_license_expression()
+2026-11-21T17:58:11.0202407Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'test_suite'
+2026-11-21T17:58:11.0203417Z   warnings.warn(msg)
+2026-11-21T17:58:11.0204360Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\_distutils\dist.py:318: BuildBackendWarning: Unknown distribution option: 'requires_python'
+2026-11-21T17:58:11.0205322Z   warnings.warn(msg)
+2026-11-21T17:58:11.0206223Z C:\Users\RUNNER~1\AppData\Local\Temp\tmp0wqw4cfo\.venv\Lib\site-packages\setuptools\dist.py:765: BuildBackendWarning: License classifiers are deprecated.
+2026-11-21T17:58:11.0207025Z !!
+2026-11-21T17:58:11.0207200Z 
+2026-11-21T17:58:11.0207439Z         ********************************************************************************
+2026-11-21T17:58:11.0208146Z         Please consider removing the following classifiers in favor of a SPDX license expression:
+2026-11-21T17:58:11.0208587Z 
+2026-11-21T17:58:11.0208833Z         License :: OSI Approved :: MIT License
+2026-11-21T17:58:11.0209217Z 
+2026-11-21T17:58:11.0209617Z         See https://packaging.python.org/en/latest/guides/writing-pyproject-toml/#license for details.
+2026-11-21T17:58:11.0210189Z         ********************************************************************************
+2026-11-21T17:58:11.0210448Z 
+2026-11-21T17:58:11.0210594Z !!
+2026-11-21T17:58:11.0210862Z   self._finalize_license_expression()
+2026-11-21T17:58:11.2617979Z ##[group]Run New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+2026-11-21T17:58:11.2618388Z [36;1mNew-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null[0m
+2026-11-21T17:58:11.2618623Z [36;1mpoetry run python -m benchmarks.runner `[0m
+2026-11-21T17:58:11.2618789Z [36;1m  --suite gold `[0m
+2026-11-21T17:58:11.2618931Z [36;1m  --out ../test-artifacts/gold-last.json[0m
+2026-11-21T17:58:11.2644451Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-21T17:58:11.2644658Z env:
+2026-11-21T17:58:11.2644812Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:11.2645066Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:58:11.2645322Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:11.2645543Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:11.2645782Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:11.2645960Z ##[endgroup]
+2026-11-21T17:58:49.3917133Z == gold (fixtures must fail before and pass after official patches) ==
+2026-11-21T17:58:49.3917814Z   mean_bias gold_pass=True buggy_fail=True
+2026-11-21T17:58:49.3918222Z   off_by_one gold_pass=True buggy_fail=True
+2026-11-21T17:58:49.3918584Z   json_last_key gold_pass=True buggy_fail=True
+2026-11-21T17:58:49.3918930Z   slugify gold_pass=True buggy_fail=True
+2026-11-21T17:58:49.3919316Z   multi_file_tax gold_pass=True buggy_fail=True
+2026-11-21T17:58:49.3919623Z {
+2026-11-21T17:58:49.3919851Z   "n": 5,
+2026-11-21T17:58:49.3920072Z   "pass_rate": 1.0,
+2026-11-21T17:58:49.3920317Z   "by_kind": {
+2026-11-21T17:58:49.3920544Z     "swe-gold": 1.0
+2026-11-21T17:58:49.3920768Z   },
+2026-11-21T17:58:49.3921038Z   "failed": [],
+2026-11-21T17:58:49.3921350Z   "ok": true,
+2026-11-21T17:58:49.3921642Z   "fail_closed": true
+2026-11-21T17:58:49.3922015Z }
+2026-11-21T17:58:49.3922353Z Wrote ..\test-artifacts\gold-last.json
+2026-11-21T17:58:49.5236677Z ##[group]Run poetry run python -m benchmarks.harness_goal.runner --runs 1
+2026-11-21T17:58:49.5237009Z [36;1mpoetry run python -m benchmarks.harness_goal.runner --runs 1[0m
+2026-11-21T17:58:49.5261434Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-21T17:58:49.5261618Z env:
+2026-11-21T17:58:49.5261776Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:49.5262148Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:58:49.5262386Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:49.5262600Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:49.5262810Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:58:49.5262982Z ##[endgroup]
+2026-11-21T17:59:06.4896224Z {
+2026-11-21T17:59:06.4896627Z   "runs": 1,
+2026-11-21T17:59:06.4896908Z   "security": [
+2026-11-21T17:59:06.4897230Z     {
+2026-11-21T17:59:06.4897466Z       "ok": false,
+2026-11-21T17:59:06.4897724Z       "returncode": 1,
+2026-11-21T17:59:06.4897988Z       "seconds": 11.076,
+2026-11-21T17:59:06.4903330Z       "tail": "eSystemWrite',\\n  resource: '\\\\\\\\\\\\\\\\?\\\\\\\\C:\\\\\\\\Users\\\\\\\\RUNNER~1\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\prometheus-sandbox-9cjhkjjp\\\\\\\\a\\\\\\\\b\\\\\\\\c'\\n}\\n\\nNode.js v22.23.5\\n\", 'returncode': 1, 'language': 'javascript', 'runtime': 'Node', 'network': False, 'containment': 'job', 'error': \"node:fs:1370\\n  const result = binding.mkdir(\\n                         ^\\n\\nError: Access to this API has been restricted. Use --allow-fs-write to manage permissions.\\n    at Object.mkdirSync (node:fs:1370:26)\\n    at Object.<anonymous> (C:\\\\Users\\\\runneradmin\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-9cjhkjjp\\\\main.js:34:6)\\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\\n    at Object..js (node:internal/modules/cjs/loader:1913:10)\\n    at Module.load (node:internal/modules/cjs/loader:1505:32)\\n    at Function._load (node:internal/modules/cjs/loader:1309:12)\\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\\n    at node:internal/main/run_main_module:36:49 {\\n  code: 'ERR_ACCESS_DENIED',\\n  permission: 'FileSystemWrite',\\n  resource: '\\\\\\\\\\\\\\\\?\\\\\\\\C:\\\\\\\\Users\\\\\\\\RUNNER~1\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\prometheus-sandbox-9cjhkjjp\\\\\\\\a\\\\\\\\b\\\\\\\\c'\\n}\\n\\nNode.js v22.23.5\"}\n\n----------------------------------------------------------------------\nRan 67 tests in 10.720s\n\nFAILED (failures=4)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+2026-11-21T17:59:06.4908121Z     }
+2026-11-21T17:59:06.4908324Z   ],
+2026-11-21T17:59:06.4908530Z   "passed": false,
+2026-11-21T17:59:06.4908764Z   "median_seconds": 11.076,
+2026-11-21T17:59:06.4909017Z   "spread_seconds": 0.0,
+2026-11-21T17:59:06.4909260Z   "optional": [
+2026-11-21T17:59:06.4909473Z     {
+2026-11-21T17:59:06.4909711Z       "module": "agents.hardware",
+2026-11-21T17:59:06.4909983Z       "status": "skipped",
+2026-11-21T17:59:06.4910255Z       "symbol": "inference_budget",
+2026-11-21T17:59:06.4910769Z       "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+2026-11-21T17:59:06.4911237Z     },
+2026-11-21T17:59:06.4911442Z     {
+2026-11-21T17:59:06.4911957Z       "module": "memory.task_brief",
+2026-11-21T17:59:06.4912239Z       "status": "passed",
+2026-11-21T17:59:06.4912513Z       "symbol": "build_task_brief",
+2026-11-21T17:59:06.4912778Z       "chars": 180,
+2026-11-21T17:59:06.4913009Z       "kept_goal": true,
+2026-11-21T17:59:06.4913262Z       "leaked_secret": false
+2026-11-21T17:59:06.4913508Z     },
+2026-11-21T17:59:06.4913718Z     {
+2026-11-21T17:59:06.4913949Z       "module": "agents.router",
+2026-11-21T17:59:06.4916027Z       "status": "passed",
+2026-11-21T17:59:06.4916297Z       "symbol": "local_slot_available",
+2026-11-21T17:59:06.4916586Z       "slots": 1,
+2026-11-21T17:59:06.4916822Z       "plan_cap": 10,
+2026-11-21T17:59:06.4917051Z       "shaped": 10,
+2026-11-21T17:59:06.4917278Z       "local_waves": [
+2026-11-21T17:59:06.4917512Z         1,
+2026-11-21T17:59:06.4917716Z         1
+2026-11-21T17:59:06.4917922Z       ]
+2026-11-21T17:59:06.4918280Z     }
+2026-11-21T17:59:06.4918480Z   ],
+2026-11-21T17:59:06.4918681Z   "coding": {
+2026-11-21T17:59:06.4918955Z     "module": "benchmarks.harness_goal.coding_case",
+2026-11-21T17:59:06.4919275Z     "status": "passed",
+2026-11-21T17:59:06.4919519Z     "symbol": "run_swe_loop",
+2026-11-21T17:59:06.4919770Z     "seconds": 2.3377,
+2026-11-21T17:59:06.4920006Z     "verified": true,
+2026-11-21T17:59:06.4920267Z     "verification": "tests_passed",
+2026-11-21T17:59:06.4920546Z     "critic_passed": null,
+2026-11-21T17:59:06.4920820Z     "loop_tests_passed": true,
+2026-11-21T17:59:06.4921093Z     "unittest_passed": true,
+2026-11-21T17:59:06.4921346Z     "bug_failed": true,
+2026-11-21T17:59:06.4921581Z     "file_changed": true,
+2026-11-21T17:59:06.4921839Z     "claim_verified": false,
+2026-11-21T17:59:06.4922133Z     "claim_verification": "unverified_claim",
+2026-11-21T17:59:06.4922450Z     "claim_file_changed": false,
+2026-11-21T17:59:06.4922727Z     "recovery_verified": true,
+2026-11-21T17:59:06.4923025Z     "recovery_verification": "tests_passed",
+2026-11-21T17:59:06.4923343Z     "recovery_unittest_passed": true,
+2026-11-21T17:59:06.4923638Z     "recovery_file_fixed": true,
+2026-11-21T17:59:06.4923917Z     "recovery_model_turns": 3,
+2026-11-21T17:59:06.4924171Z     "stall_verified": false,
+2026-11-21T17:59:06.4924455Z     "stall_verification": "tests_failed",
+2026-11-21T17:59:06.4924757Z     "stall_still_wrong": true,
+2026-11-21T17:59:06.4925014Z     "stall_model_turns": 3
+2026-11-21T17:59:06.4925398Z   },
+2026-11-21T17:59:06.4925609Z   "coding_pair": {
+2026-11-21T17:59:06.4925896Z     "module": "benchmarks.harness_goal.coding_case",
+2026-11-21T17:59:06.4926206Z     "status": "passed",
+2026-11-21T17:59:06.4926444Z     "symbol": "run_swe_loop",
+2026-11-21T17:59:06.4926706Z     "case": "pair_limit",
+2026-11-21T17:59:06.4926948Z     "seconds": 2.2423,
+2026-11-21T17:59:06.4927182Z     "verified": true,
+2026-11-21T17:59:06.4927438Z     "verification": "tests_passed",
+2026-11-21T17:59:06.4927719Z     "phase": "finished",
+2026-11-21T17:59:06.4927969Z     "critic_passed": false,
+2026-11-21T17:59:06.4928227Z     "unittest_passed": true,
+2026-11-21T17:59:06.4928475Z     "bug_failed": true,
+2026-11-21T17:59:06.4928715Z     "both_files_fixed": true,
+2026-11-21T17:59:06.4928983Z     "recovery_model_turns": 3,
+2026-11-21T17:59:06.4929263Z     "recovery_critic_calls": 0,
+2026-11-21T17:59:06.4929544Z     "policy_only_verified": false,
+2026-11-21T17:59:06.4929858Z     "policy_only_verification": "tests_failed",
+2026-11-21T17:59:06.4930186Z     "policy_only_phase": "failed",
+2026-11-21T17:59:06.4930488Z     "policy_only_unittest_failed": true,
+2026-11-21T17:59:06.4930811Z     "policy_only_gate_unchanged": true,
+2026-11-21T17:59:06.4931108Z     "gate_only_verified": false,
+2026-11-21T17:59:06.4931397Z     "gate_only_verification": "tests_failed",
+2026-11-21T17:59:06.4931716Z     "gate_only_phase": "failed",
+2026-11-21T17:59:06.4932094Z     "gate_only_unittest_failed": true,
+2026-11-21T17:59:06.4932399Z     "gate_only_policy_unchanged": true,
+2026-11-21T17:59:06.4932705Z     "policy_stall_model_turns": 3,
+2026-11-21T17:59:06.4932988Z     "gate_stall_model_turns": 3
+2026-11-21T17:59:06.4933234Z   },
+2026-11-21T17:59:06.4933442Z   "live_model": {
+2026-11-21T17:59:06.4933667Z     "status": "not_invoked",
+2026-11-21T17:59:06.4933918Z     "keys_present": false,
+2026-11-21T17:59:06.4934292Z     "reason": "This harness does not call a model API, with or without a key.",
+2026-11-21T17:59:06.4935217Z     "offline_command": "python -m benchmarks.runner --suite gold",
+2026-11-21T17:59:06.4935688Z     "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+2026-11-21T17:59:06.4936410Z     "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+2026-11-21T17:59:06.4936985Z   }
+2026-11-21T17:59:06.4937186Z }
+2026-11-21T17:59:06.6842007Z ##[error]Process completed with exit code 1.
+2026-11-21T17:59:06.6950460Z ##[group]Run actions/upload-artifact@v4
+2026-11-21T17:59:06.6950666Z with:
+2026-11-21T17:59:06.6950773Z   name: offline-eval
+2026-11-21T17:59:06.6951020Z   path: test-artifacts/gold-last.json
+backend/benchmarks/harness_goal/last_result.json
+
+2026-11-21T17:59:06.6951263Z   if-no-files-found: warn
+2026-11-21T17:59:06.6951387Z   compression-level: 6
+2026-11-21T17:59:06.6951498Z   overwrite: false
+2026-11-21T17:59:06.6951630Z   include-hidden-files: false
+2026-11-21T17:59:06.6951751Z env:
+2026-11-21T17:59:06.6951901Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:59:06.6952151Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+2026-11-21T17:59:06.6952394Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:59:06.6952932Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:59:06.6953151Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+2026-11-21T17:59:06.6953369Z ##[endgroup]
+2026-11-21T17:59:06.8170012Z (node:7180) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-11-21T17:59:06.8170794Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-11-21T17:59:06.8214628Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-11-21T17:59:06.8216389Z The least common ancestor is D:\a\prometheus\prometheus. This will be the root directory of the artifact
+2026-11-21T17:59:06.8216992Z With the provided path, there will be 2 files uploaded
+2026-11-21T17:59:06.8220511Z Artifact name is valid!
+2026-11-21T17:59:06.8220846Z Root directory input is valid!
+2026-11-21T17:59:07.1384285Z Beginning upload of artifact content to blob storage
+2026-11-21T17:59:07.1513709Z (node:7180) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-21T17:59:07.3689379Z Uploaded bytes 2247
+2026-11-21T17:59:07.4326915Z Finished uploading artifact content to blob storage!
+2026-11-21T17:59:07.4327706Z SHA256 digest of uploaded artifact zip is 1e5a543ac7cec6e339d648d434fe8ebe461c6816a4a9d03a08ef6a1f3bffdb26
+2026-11-21T17:59:07.4328722Z Finalizing artifact upload
+2026-11-21T17:59:07.8272510Z Artifact offline-eval.zip successfully finalized. Artifact ID 14718327691
+2026-11-21T17:59:07.8273251Z Artifact offline-eval has been successfully uploaded! Final size is 2247 bytes. Artifact ID is 14718327691
+2026-11-21T17:59:07.8280851Z Artifact download URL: https://github.com/shubhamcodez/prometheus/actions/runs/44932808439/artifacts/14718327691
+2026-11-21T17:59:07.8525519Z Post job cleanup.
+2026-11-21T17:59:07.9648603Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-11-21T17:59:07.9843681Z git version 2.56.1.windows.1
+2026-11-21T17:59:07.9886415Z Temporarily overriding HOME='D:\a\_temp\9c8cf438-0143-45cd-8b1f-832bce8a4fc0' before making global git config changes
+2026-11-21T17:59:07.9887180Z Adding repository directory to the temporary git global config as a safe directory
+2026-11-21T17:59:07.9892805Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\prometheus\prometheus
+2026-11-21T17:59:08.0089094Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-11-21T17:59:08.0282291Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-11-21T17:59:08.4875342Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-11-21T17:59:08.5055880Z http.https://github.com/.extraheader
+2026-11-21T17:59:08.5083157Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-11-21T17:59:08.5286063Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-11-21T17:59:08.8945739Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-11-21T17:59:08.9147698Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-11-21T17:59:09.2845366Z Cleaning up orphan processes
+2026-11-21T17:59:09.3013338Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1234,7 +1234,7 @@ def create_new_chat() -> str:
         return chat_id
 
 
-def delete_chat(chat_id: str) -> bool:
+def delete_chat(chat_id: str, *, cascade_lineage: bool = True) -> bool:
     """Delete a chat by id. If it was the current chat, clear current. Returns True if deleted.
 
     Default (jsonl_off off): file-primary — missing file → False (SQLite-only
@@ -1285,7 +1285,15 @@ def delete_chat(chat_id: str) -> bool:
                     _current_path = None
             except OSError:
                 _current_path = None
-        return True
+
+    if cascade_lineage:
+        try:
+            from ontology.provenance import cascade_retract_source, chat_uri
+
+            cascade_retract_source(chat_uri(chat_id), tombstone_facts=False)
+        except Exception:
+            pass
+    return True
 
 
 def chat_exists(chat_id: str) -> bool:

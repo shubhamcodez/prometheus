@@ -2,6 +2,12 @@
 name: swe-fix
 description: Fix a repo bug with localize, unique patch, tests, then critic. Use for failing tests, GitHub issues, regressions.
 tools: coding
+domain_concepts: bugfix, regression, pytest, localization, patch
+inputs: UserPrompt, WorkspaceFiles, FailingTest
+produces: RepoPatch, VerifiedTestRun
+actions_used: workspace_read, workspace_write, sandbox_exec
+requires_state: WorkspaceLinked
+verifiers: swe_tests_and_lsp, critic_pass
 ---
 
 1. Read AGENTS.md and the failing test.

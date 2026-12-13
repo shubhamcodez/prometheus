@@ -195,7 +195,44 @@ fn spawn_branded_backend(
     cmd.spawn()
 }
 
+fn find_cpp_backend_binary() -> Option<PathBuf> {
+    let root = repo_root();
+    let exe_name = if cfg!(windows) {
+        "prometheus-server.exe"
+    } else {
+        "prometheus-server"
+    };
+    let candidates = [
+        root.join("backend_cpp").join("build").join("win-arm64-clang").join(exe_name),
+        root.join("backend_cpp").join("build").join("win-arm64-msvc").join(exe_name),
+        root.join("backend_cpp").join("build").join("win-x64-msvc").join(exe_name),
+        root.join("backend_cpp").join("build").join(exe_name),
+    ];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn spawn_cpp_backend(exe: &Path, challenge: &LaunchChallenge) -> std::io::Result<Child> {
+    let mut cmd = Command::new(exe);
+    cmd.current_dir(repo_root())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    apply_backend_env(&mut cmd, challenge, false);
+    hide_console(&mut cmd);
+    cmd.spawn()
+}
+
 fn spawn_dev_backend(challenge: &LaunchChallenge) -> std::io::Result<Child> {
+    if std::env::var("PROMETHEUS_FORCE_PYTHON_BACKEND").unwrap_or_default() != "1" {
+        if let Some(cpp_bin) = find_cpp_backend_binary() {
+            match spawn_cpp_backend(&cpp_bin, challenge) {
+                Ok(child) => {
+                    eprintln!("[prometheus] launched C++26 backend: {}", cpp_bin.display());
+                    return Ok(child);
+                }
+                Err(err) => eprintln!("[prometheus] C++26 backend spawn failed: {err}"),
+            }
+        }
+    }
     let backend = repo_root().join("backend");
     #[cfg(windows)]
     {

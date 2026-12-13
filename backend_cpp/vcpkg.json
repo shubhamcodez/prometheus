@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "prometheus-backend",
+  "version-semver": "0.5.0",
+  "description": "Prometheus / JARVIS C++26 native backend server",
+  "dependencies": [
+    "boost-beast",
+    "boost-asio",
+    "nlohmann-json",
+    "sqlite3",
+    "curl",
+    "openssl"
+  ]
+}

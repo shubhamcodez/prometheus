@@ -1,0 +1,8 @@
+{
+    "chrome_exists_at_install":  true,
+    "chrome_path":  "D:\\JARVIS\\test-artifacts\\wave36-nsis\\prefix\\Prometheus\\browsers\\chromium\\chrome.exe",
+    "smoke_exit":  0,
+    "install_exit":  0,
+    "setup_mb":  301.1,
+    "require_pin_launch_ok":  true
+}

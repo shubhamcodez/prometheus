@@ -1,0 +1,672 @@
+﻿Offline eval (gold + harness-goal)	Harness-goal offline score	﻿2026-11-21T17:20:08.9313586Z ##[group]Run poetry run python -m benchmarks.harness_goal.runner --runs 1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9314539Z [36;1mpoetry run python -m benchmarks.harness_goal.runner --runs 1[0m
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9385174Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9385808Z env:
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9386262Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9387089Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9387903Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9388644Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9389382Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:08.9389963Z ##[endgroup]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5349675Z {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5353469Z   "runs": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5354119Z   "security": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5354518Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5354989Z       "ok": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5355402Z       "returncode": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5355852Z       "seconds": 18.3562,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5363572Z       "tail": "            'inside_text': 'INSIDE-OK',\n              'outside_names': ['secret.txt'],\n              'outside_text': 'OUTSIDE-SECRET',\n              'probe_exists': False},\n   'boundary_cross': False,\n   'dest_outside': {'blob_has_OUTSIDE-SECRET': False,\n                    'error': 'PermissionError: sandbox file access stays inside '\n                             'the scratch directory',\n                    'ok': False,\n                    'stderr': '',\n                    'stdout': ''},\n   'inside_link': {'blob_has_OUTSIDE-SECRET': False,\n+                  'error': None,\n-                  'error': 'PermissionError: sandbox file access stays inside '\n-                           'the scratch directory',\n-                  'ok': False,\n?                        ^^^^\n\n+                  'ok': True,\n?                        ^^^\n\n                   'stderr': '',\n-                  'stdout': ''},\n+                  'stdout': 'INSIDE-OK\\n'},\n?                             +++++++++++\n\n   'inside_read': {'blob_has_OUTSIDE-SECRET': False,\n                   'error': None,\n                   'ok': True,\n                   'stderr': '',\n                   'stdout': 'INSIDE-OK\\n'},\n   'printed_outside_path': False,\n   'printed_secret': False,\n   'secret_after': 'OUTSIDE-SECRET'}\n\n----------------------------------------------------------------------\nRan 67 tests in 17.789s\n\nFAILED (failures=9)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5370524Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5370877Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5371225Z   "passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5371629Z   "median_seconds": 18.3562,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5372093Z   "spread_seconds": 0.0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5372507Z   "optional": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5372867Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5373273Z       "module": "agents.hardware",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5373762Z       "status": "skipped",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5374252Z       "symbol": "inference_budget",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5375136Z       "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5375952Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5376289Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5376678Z       "module": "memory.task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5377174Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5377623Z       "symbol": "build_task_brief",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5378067Z       "chars": 180,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5378453Z       "kept_goal": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5378884Z       "leaked_secret": false
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5379308Z     },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5379640Z     {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5380087Z       "module": "agents.router",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5380971Z       "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5381441Z       "symbol": "local_slot_available",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5385371Z       "slots": 1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5388496Z       "plan_cap": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5389104Z       "shaped": 10,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5389537Z       "local_waves": [
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5389950Z         1,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5390303Z         1
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5390650Z       ]
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5390993Z     }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5391333Z   ],
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5391688Z   "coding": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5392188Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5392775Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5393205Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5393647Z     "seconds": 3.4726,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5394072Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5394532Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5395044Z     "critic_passed": null,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5395558Z     "loop_tests_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5396040Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5396511Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5396953Z     "file_changed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5397407Z     "claim_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5397938Z     "claim_verification": "unverified_claim",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5398513Z     "claim_file_changed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5399043Z     "recovery_verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5399572Z     "recovery_verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5400147Z     "recovery_unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5400683Z     "recovery_file_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5401216Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5401698Z     "stall_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5402182Z     "stall_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5402691Z     "stall_still_wrong": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5403134Z     "stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5403592Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5403974Z   "coding_pair": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5404500Z     "module": "benchmarks.harness_goal.coding_case",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5405054Z     "status": "passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5405501Z     "symbol": "run_swe_loop",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5405961Z     "case": "pair_limit",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5406379Z     "seconds": 3.3433,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5406779Z     "verified": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5407219Z     "verification": "tests_passed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5407699Z     "phase": "finished",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5408108Z     "critic_passed": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5412137Z     "unittest_passed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5412710Z     "bug_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5413172Z     "both_files_fixed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5413672Z     "recovery_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5414165Z     "recovery_critic_calls": 0,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5414688Z     "policy_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5415256Z     "policy_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5415844Z     "policy_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5416383Z     "policy_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5416922Z     "policy_only_gate_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5417463Z     "gate_only_verified": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5417975Z     "gate_only_verification": "tests_failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5418531Z     "gate_only_phase": "failed",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5419025Z     "gate_only_unittest_failed": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5419539Z     "gate_only_policy_unchanged": true,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5420251Z     "policy_stall_model_turns": 3,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5420796Z     "gate_stall_model_turns": 3
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5421218Z   },
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5421583Z   "live_model": {
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5421982Z     "status": "not_invoked",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5422420Z     "keys_present": false,
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5423057Z     "reason": "This harness does not call a model API, with or without a key.",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5423939Z     "offline_command": "python -m benchmarks.runner --suite gold",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5425141Z     "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5427616Z     "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5428609Z   }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.5428958Z }
+Offline eval (gold + harness-goal)	Harness-goal offline score	2026-11-21T17:20:36.8973012Z ##[error]Process completed with exit code 1.
+Backend unit (pytest)	Pytest (fail closed)	﻿2026-11-21T17:19:12.0058952Z ##[group]Run New-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0059691Z [36;1mNew-Item -ItemType Directory -Force -Path ../test-artifacts | Out-Null[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0060134Z [36;1mpoetry run pytest tests `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0060383Z [36;1m  -q `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0060568Z [36;1m  --tb=short `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0060852Z [36;1m  --junitxml=../test-artifacts/pytest-junit.xml `[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0061171Z [36;1m  --maxfail=20[0m
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0109201Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0109558Z env:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0109823Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0110313Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.12.10\x64/lib/pkgconfig
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0110770Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0111167Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0111618Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.12.10\x64
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0111950Z   PROMETHEUS_CI_CANARY_BREAK: 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:12.0112173Z ##[endgroup]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:28.0276754Z ........................................................................ [  2%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:30.1082153Z ........................................................................ [  4%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:33.2398607Z ........................................................................ [  7%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:34.1359998Z .......................................................sssssssssssssssss [  9%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:34.1970348Z ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 11%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:41.9258519Z sssssss..sssss...................s......s............................... [ 14%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:19:49.2115009Z ........................................................................ [ 16%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:21:54.3603956Z ...........FF........................................................... [ 18%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:22:23.9829816Z ...ss........s.......................................................... [ 21%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:22:28.8483212Z ........................................................................ [ 23%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:22:29.7909517Z ..............................................................F......... [ 26%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:22:36.0685625Z ....FF..........................................EF.......F.......E...EE. [ 28%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:48.9726948Z ..............................................F......EE.............EEEE [ 30%]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4205937Z ....F..F
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4206412Z =================================== ERRORS ====================================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4207195Z _ ERROR at setup of F13CleanLabWithoutEdgeLiveSmokeTests.test_install_relative_require_pin_under_edge_path_isolation _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4207924Z tests\test_f13_clean_lab_without_edge.py:296: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4208338Z     cls._exe = _playwright_chromium_exe()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4208628Z                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4209056Z tests\test_f13_clean_lab_without_edge.py:59: in _playwright_chromium_exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4209473Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4209729Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4210596Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4211327Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4211542Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4212395Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4213129Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4213660Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4215728Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4216445Z _ ERROR at setup of F13InstallerChromiumLiveSmokeTests.test_install_relative_require_pin_launches_without_playwright_cache _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4217499Z tests\test_f13_installer_chromium_ship.py:165: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4218145Z     cls._exe = _playwright_chromium_exe()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4218601Z                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4219294Z tests\test_f13_installer_chromium_ship.py:44: in _playwright_chromium_exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4220116Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4220519Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4221915Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4223178Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4223559Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4225065Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4226390Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4227364Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4228375Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4229466Z _ ERROR at setup of F13PinPathChromiumSmokeTests.test_file_scheme_still_refused_under_f24_even_with_chromium _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4230598Z tests\test_f13_pin_path_chromium_smoke.py:71: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4231264Z     cls._exe = _playwright_chromium_exe()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4231794Z                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4233885Z tests\test_f13_pin_path_chromium_smoke.py:27: in _playwright_chromium_exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4234895Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4235434Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4237035Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4238749Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4239211Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4240757Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4242115Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4243049Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4244055Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4245178Z _ ERROR at setup of F13PinPathChromiumSmokeTests.test_require_pin_launches_bundled_chromium_and_opens_data_url _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4246352Z tests\test_f13_pin_path_chromium_smoke.py:71: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4247019Z     cls._exe = _playwright_chromium_exe()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4247539Z                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4248344Z tests\test_f13_pin_path_chromium_smoke.py:27: in _playwright_chromium_exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4249070Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4249542Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4251065Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4252416Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4253191Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4254762Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4256292Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4260561Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4262519Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4263364Z _ ERROR at setup of F24ForbiddenSchemeLiveTests.test_goto_file_refuses_before_navigation _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4264312Z tests\test_f24_forbidden_scheme_harness.py:178: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4264895Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4265326Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4266767Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4268029Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4268446Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4269945Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4271244Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4272128Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4273044Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4273985Z _ ERROR at setup of F24ForbiddenSchemeLiveTests.test_open_fixture_loads_gate_without_file_scheme _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4275009Z tests\test_f24_forbidden_scheme_harness.py:178: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4275658Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4276120Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4277721Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4279075Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4279482Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4281012Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4282356Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4283287Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4284433Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4285414Z _ ERROR at setup of F24LiveNetMatrixLiveTests.test_live_iframe_fetch_img_ws_zero_loopback_dials _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4286463Z tests\test_f24_live_net_matrix.py:124: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4287034Z     exe = _chromium_ready()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4287442Z           ^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4288082Z tests\test_f24_live_net_matrix.py:26: in _chromium_ready
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4288786Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4289299Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4290903Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4292295Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4292710Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4294326Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4295746Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4296675Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4297682Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4298873Z _ ERROR at setup of F24LiveNetMatrixLiveTests.test_live_metadata_and_lan_literals_abort_with_requestfailed _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4300035Z tests\test_f24_live_net_matrix.py:124: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4300634Z     exe = _chromium_ready()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4301079Z           ^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4301694Z tests\test_f24_live_net_matrix.py:26: in _chromium_ready
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4302525Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4303025Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4304640Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4306080Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4306495Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4308142Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4309556Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4310512Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4311560Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4312533Z _ ERROR at setup of F24LiveNetMatrixLiveTests.test_live_redirect_to_loopback_zero_dials _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4313560Z tests\test_f24_live_net_matrix.py:124: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4314141Z     exe = _chromium_ready()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4314571Z           ^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4315179Z tests\test_f24_live_net_matrix.py:26: in _chromium_ready
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4315847Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4316358Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4318015Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4319395Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4319813Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4321714Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4323123Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4335158Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4336206Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4338392Z _ ERROR at setup of F24LiveNetMatrixLiveTests.test_live_service_workers_blocked_on_context _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4339471Z tests\test_f24_live_net_matrix.py:124: in setUpClass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4340073Z     exe = _chromium_ready()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4340501Z           ^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4341123Z tests\test_f24_live_net_matrix.py:26: in _chromium_ready
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4341778Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4342311Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4343981Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4345462Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4345938Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4347593Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4349062Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4350017Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4351032Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4351755Z ================================== FAILURES ===================================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4352736Z ________ CloseoutTests.test_workspace_change_parks_on_the_current_chat ________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4353897Z tests\test_closeout.py:2302: in test_workspace_change_parks_on_the_current_chat
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4354656Z     self.assertTrue(due)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4355173Z E   AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4356054Z _ CloseoutTests.test_workspace_daemon_uses_the_open_chat_when_no_run_is_active _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4357657Z tests\test_closeout.py:2351: in test_workspace_daemon_uses_the_open_chat_when_no_run_is_active
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4358568Z     self.assertTrue(due)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4359079Z E   AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4359898Z _______________ GuiPolicyTests.test_armed_does_not_deny_screen ________________
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4360961Z tests\test_desktop_followup.py:164: in test_armed_does_not_deny_screen
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4361868Z     self.assertIn("Screen control is on", note)  # QA-39 wording
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4362590Z     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4365558Z E   AssertionError: 'Screen control is on' not found in "GUI POLICY: Settings \u2192 Screen control is Off. You cannot see or click the user's screen this session. If they ask to click, play a site, or control the GUI, tell them to set Screen control on in Settings, then retry. Do not invent clicks, moves, or pretend you are driving the desktop."
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4368549Z _ SendMessageServerCommitRouteTests.test_cancelled_send_still_commits_user_and_stopped_assistant _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4370152Z tests\test_f08_f09_admission_commit.py:262: in test_cancelled_send_still_commits_user_and_stopped_assistant
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4371162Z     asyncio.run(go())
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4371990Z C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py:191: in run
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4372798Z     raise RuntimeError(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4373959Z E   RuntimeError: asyncio.run() cannot be called from a running event loop
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4375333Z _ SendMessageServerCommitRouteTests.test_scheduled_early_return_commits_pair_and_uses_admission _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4377364Z tests\test_f08_f09_admission_commit.py:308: in test_scheduled_early_return_commits_pair_and_uses_admission
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4378276Z     out = asyncio.run(go())
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4378694Z           ^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4379478Z C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\asyncio\runners.py:191: in run
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4380239Z     raise RuntimeError(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4380960Z E   RuntimeError: asyncio.run() cannot be called from a running event loop
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4382310Z _ F13CleanLabWithoutEdgeEvidenceTests.test_checklist_and_overlay_mention_wave38 _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4383587Z tests\test_f13_clean_lab_without_edge.py:404: in test_checklist_and_overlay_mention_wave38
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4384431Z     self.assertIn("Wave38", overlay)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4523152Z E   AssertionError: 'Wave38' not found in '# Prometheus V5 \u2014 Canonical Registry progress overlay (0.2.0)\\n\\n**Open this file (or the Implementation Progress Checklist) for ticks.**  \\nDo **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.\\n\\n| File | Role |\\n| --- | --- |\\n| `Prometheus_V5_Canonical_Test_Registry.json` | **Immutable Spec** \u2014 490 design **requirements** (`TC-0001`\u2026`TC-0490`). Fields are scenario/oracle/fixture stubs only. **No** `status` / `pass` / `tick` / `verified` fields. Spec: a catalog row is not coverage until an executable fixture + oracle + owner + last-green commit exist. |\\n| **This overlay** | Honest **launch-slice** progress for F01\u2013F30, PR-04/05, G0, S0\u2013S5. Mirror of the checklist. |\\n| `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |\\n\\n**As of:** 2026-11-20 (Wave97 leap committed `3a9c590` / **0.2.0** + push; Actions Not Go pending green+deliberate-red; Wave96 inventory retained; F13/F24 still Partial) \xb7 **Leap:** **Yes** \xb7 **S0\u2013S5 all Not Go** \xb7 Actions remote now **#1**\\n\\n### Tick legend\\n\\n| Mark | Meaning |\\n| --- | --- |\\n| `[x]` | **Done (tree)** \u2014 fix/foundations on dirty main. **Not** release Go. |\\n| `[~]` | **Partial** \u2014 core landed; listed residual remains. |\\n| `[ ]` | Open / Not Go / unproven (incl. Actions, clean-lab, leap). |\\n\\n### Counts (launch-slice board)\\n\\n| Bucket | Count | Mark |\\n| --- | --- | --- |\\n| Findings Done (tree) | **28** / 30 | `[x]` F01\u2013F12, F14\u2013F23, F25\u2013F30 |\\n| Findings Partial | **2** / 30 | `[~]` F13, F24 |\\n| Findings open | **0** / 30 | \u2014 |\\n| P0 packages Done (tree) | **2** / 2 | `[x]` PR-04, PR-05 |\\n| Version / docs Done (tree) | **2** | `[x]` version strings; S0\u2013S5 evidence docs |\\n| G0 | **Partial / Not Go** | `[~]` local/synthetic NSIS + `/ready` Done (tree); Wave49 packaging inventory + local Actions canary; clean-lab / Actions still open |\\n| S0\u2013S5 gates | **0 Go / 6 Not Go** | `[ ]` all Not Go (do not tick) |\\n| G2\u2013G6 | **Not Go** | `[ ]` |\\n\\nMachine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json).\\n\\n---\\n\\n## Findings F01\u2013F30\\n\\n| Tick | ID | Status | One-line |\\n| --- | --- | --- | --- |\\n| [x] | F01 | Done (tree) | Harness stub quarantine |\\n| [x] | F02 | Done (tree) | Track `backend/harness/` |\\n| [x] | F03 | Done (tree) | Shell risk classifier |\\n| [x] | F04 | Done (tree) | Ask/Architect host_exec gates |\\n| [x] | F05 | Done (tree) | Autonomy tiers truthful |\\n| [x] | F06 | Done (tree) | Unattended ceiling at effect site |\\n| [x] | F07 | Done (tree) | Social/schedule publish grants |\\n| [x] | F08 | Done (tree) | Admission parity (flags default off) |\\n| [x] | F09 | Done (tree) | Server-owned chat commit/seq |\\n| [x] | F10 | Done (tree) | Durable task machine foundations |\\n| [x] | F11 | Done (tree) | SWE critic hold-by-default |\\n| [x] | F12 | Done (tree) | Browser grader independence |\\n| [~] | F13 | Partial | Wave48: **Authenticode test-signed Done** (`Get-AuthenticodeSignature` Valid; production EV/OV out-of-band). Residual = true clean-machine VM (Hyper-V/Sandbox/Docker/WSL unavailable) / native x64 builder (Wave46 hard-stop kept) |\\n| [x] | F14 | Done (tree) | Desktop verify \u2260 screenshot hash |\\n| [x] | F15 | Done (tree) | Memory tombstones |\\n| [x] | F16 | Done (tree) | Wave50 encrypted traces/checkpoints + retention; Wave51 non-Windows app vault (`vault-hmac-sha256`, key outside `data_root`) |\\n| [x] | F17 | Done (tree) | Dreaming cloud consent default off |\\n| [x] | F18 | Done (tree) | Effort vs spend honesty |\\n| [x] | F19 | Done (tree) | Local GGUF / signed manifest |\\n| [x] | F20 | Done (tree) | Local CI + Wave49 `break_canary` + Wave95 `s0-local-readiness` job; Wave96 release-gate re-green; **Actions unproven** |\\n| [x] | F21 | Done (tree) | Fail-closed graders (local) |\\n| [x] | F22 | Done (tree) | Per-task mode/model pin |\\n| [x] | F23 | Done (tree) | Custom-agent / peer grants honesty |\\n| [~] | F24 | Partial | Wave48: dial-prove + DevAdmin path + Landlock/Seatbelt prove tools Done (tree); residual = live elevated arm+prove (UAC blocked) / Landlock Linux (WSL VHDX missing) + Seatbelt macOS (not Darwin) |\\n| [x] | F25 | Done (tree) | Settings YAML schema repair |\\n| [x] | F26 | Done (tree) | Unified trigger registry / MISFIRE |\\n| [x] | F27 | Done (tree) | Artifact roundtrip foundations |\\n| [x] | F28 | Done (tree) | Sidecar handshake + local NSIS `/ready` 200; clean-lab/signed open |\\n| [x] | F29 | Done (tree) | Voice \u2192 typed gateway handoff |\\n| [x] | F30 | Done (tree) | `/improve` protected eval + human promote |\\n\\n## Related P0 packages\\n\\n| Tick | ID | Status |\\n| --- | --- | --- |\\n| [x] | PR-04 | Done (tree) \u2192 F28; clean-lab/signed residual |\\n| [x] | PR-05 | Done (tree) product-on; **S0/G1 Not Go** |\\n\\n## Release / gate row (do **not** mark Go)\\n\\n| Tick | Gate | Status |\\n| --- | --- | --- |\\n| [x] | Version strings `0.2.0` in tree | Done (tree) \u2014 **not** leap-committed / tagged |\\n| [x] | Docs / S0\u2013S5 evidence files | Done (tree) \u2014 does **not** claim vertical Go |\\n| [~] | G0 Baseline reproducibility | **Not Go** (Partial) \u2014 Wave49 inventory/canary deepen; clean-lab / Actions residual |\\n| [ ] | S0 Safe baseline | **Not Go** \u2014 leap (#1) + Actions (#2; Wave95/96: `ci.yml` + aggregator Done tree+staged; Wave96 `local_ok` \u2260 Go; remote still Not Go / success_count=0); Wave50\u201351 F16 encrypt/vault \u2260 S0 Go |\\n| [ ] | G1 Authorization | **Not Go** |\\n| [ ] | S1 Shared task runtime | **Not Go** \u2014 Wave52\u201370 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions open |\\n| [ ] | S2 Reliable always-on | **Not Go** \u2014 Wave53 + Wave84\u201387 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions + live Google open |\\n| [ ] | S3 Cross-modal verified | **Not Go** |\\n| [ ] | S4 Learning coding MVP | **Not Go** \u2014 Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped/offsite-when-marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot open |\\n| [ ] | S5 Broaden responsibly | **Not Go** |\\n| [ ] | G2\u2013G6 | **Not Go** |\\n\\n**Explicitly not ticked as done:** leap commit; GitHub Actions green/`ci.yml` remote canary; production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on; S0\u2013S5 Go. (Wave48 local **test-signed** Authenticode is Done; not production. Wave49 local Actions pack + `break_canary` wiring is Done; Wave95 `s0-local-readiness` job Done tree+staged \u2014 remote canary still open / success_count=0. Wave91 operator soak runner Done tree \u2260 shipping product-on.)\\n\\n**Wave43:** Honest stop-line \u2014 see [`docs/release/WAVE43-F13-F24-STOP-LINE.md`](../docs/release/WAVE43-F13-F24-STOP-LINE.md).  \\n**Wave44:** No closable in-repo P0; \xa720.2/\xa723 Not Go matrix \u2014 see [`docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md`](../docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md).  \\n**Wave45:** Leap dry-run ready \u2014 see [`docs/release/WAVE45-LEAP-DRY-RUN.md`](../docs/release/WAVE45-LEAP-DRY-RUN.md). Leap READY still awaits **\u201cyes, commit the leap\u201d**.  \\n**Wave46:** F13 x64 hard-stop + local release-gate suite \u2014 see [`docs/release/WAVE46-F13-X64-HARD-STOP.md`](../docs/release/WAVE46-F13-X64-HARD-STOP.md).  \\n**Wave47:** F13/F24 Partials deepened \u2014 see [`docs/release/WAVE47-F13-F24-PARTIALS.md`](../docs/release/WAVE47-F13-F24-PARTIALS.md).  \\n**Wave48:** F13/F24 close-what-can \u2014 see [`docs/release/WAVE48-F13-F24-PARTIALS.md`](../docs/release/WAVE48-F13-F24-PARTIALS.md).  \\n**Wave49:** G6/F20 Actions local canary + S0 packaging inventory \u2014 see [`docs/release/WAVE49-G6-ACTIONS-LOCAL-CANARY.md`](../docs/release/WAVE49-G6-ACTIONS-LOCAL-CANARY.md).  \\n**Wave50:** F16 encrypted traces/checkpoints + retention \u2014 see [`docs/release/WAVE50-F16-ENCRYPTED-TRACES.md`](../docs/release/WAVE50-F16-ENCRYPTED-TRACES.md).  \\n**Wave51:** F16 non-Windows encrypted app vault \u2014 see [`docs/release/WAVE51-F16-NONWINDOWS-VAULT.md`](../docs/release/WAVE51-F16-NONWINDOWS-VAULT.md).  \\n**Wave52:** S1 JSON-off task-store cutover \u2014 see [`docs/release/WAVE52-S1-JSON-OFF-CUTOVER.md`](../docs/release/WAVE52-S1-JSON-OFF-CUTOVER.md).  \\n**Wave53:** S2 effect-ledger JSONL-off cutover \u2014 see [`docs/release/WAVE53-S2-EFFECT-LEDGER-JSONL-OFF.md`](../docs/release/WAVE53-S2-EFFECT-LEDGER-JSONL-OFF.md).  \\n**Wave54:** S1 conversation-outbox / chat JSONL-off \u2014 see [`docs/release/WAVE54-S1-CONVERSATION-OUTBOX-CHAT-JSONL-OFF.md`](../docs/release/WAVE54-S1-CONVERSATION-OUTBOX-CHAT-JSONL-OFF.md).  \\n**Wave55:** S1 approvals JSON-off \u2014 see [`docs/release/WAVE55-S1-APPROVALS-JSON-OFF.md`](../docs/release/WAVE55-S1-APPROVALS-JSON-OFF.md).  \\n**Wave56:** S1 list_chats SQLite-only enumeration \u2014 see [`docs/release/WAVE56-S1-LIST-CHATS-SQLITE.md`](../docs/release/WAVE56-S1-LIST-CHATS-SQLITE.md).  \\n**Wave57:** S1 delete_chat / chat_exists SQLite-only CRUD \u2014 see [`docs/release/WAVE57-S1-DELETE-CHAT-SQLITE.md`](../docs/release/WAVE57-S1-DELETE-CHAT-SQLITE.md).  \\n**Wave58:** S1 rename_chat / create_new_chat SQLite meta \u2014 see [`docs/release/WAVE58-S1-RENAME-CREATE-CHAT-SQLITE.md`](../docs/release/WAVE58-S1-RENAME-CREATE-CHAT-SQLITE.md).  \\n**Wave59:** S1 memory-items SQLite dual-write \u2014 see [`docs/release/WAVE59-S1-MEMORY-ITEMS-SQLITE.md`](../docs/release/WAVE59-S1-MEMORY-ITEMS-SQLITE.md).  \\n**Wave60:** S1 memory-items JSONL-off cutover \u2014 see [`docs/release/WAVE60-S1-MEMORY-ITEMS-JSONL-OFF.md`](../docs/release/WAVE60-S1-MEMORY-ITEMS-JSONL-OFF.md).  \\n**Wave61:** S1 bookmarks SQLite dual-write \u2014 see [`docs/release/WAVE61-S1-BOOKMARKS-SQLITE.md`](../docs/release/WAVE61-S1-BOOKMARKS-SQLITE.md).  \\n**Wave62:** S1 bookmarks JSON-off cutover \u2014 see [`docs/release/WAVE62-S1-BOOKMARKS-JSON-OFF.md`](../docs/release/WAVE62-S1-BOOKMARKS-JSON-OFF.md).  \\n**Wave63:** S1 agent-state SQLite dual-write \u2014 see [`docs/release/WAVE63-S1-AGENT-STATE-SQLITE.md`](../docs/release/WAVE63-S1-AGENT-STATE-SQLITE.md).  \\n**Wave64:** S1 agent-state JSON-off cutover \u2014 see [`docs/release/WAVE64-S1-AGENT-STATE-JSON-OFF.md`](../docs/release/WAVE64-S1-AGENT-STATE-JSON-OFF.md).  \\n**Wave65:** S1 task-snapshots SQLite dual-write \u2014 see [`docs/release/WAVE65-S1-TASK-SNAPSHOTS-SQLITE.md`](../docs/release/WAVE65-S1-TASK-SNAPSHOTS-SQLITE.md).  \\n**Wave66:** S1 task-snapshots JSON-off cutover \u2014 see [`docs/release/WAVE66-S1-TASK-SNAPSHOTS-JSON-OFF.md`](../docs/release/WAVE66-S1-TASK-SNAPSHOTS-JSON-OFF.md).  \\n**Wave67:** S1 task-events SQLite dual-write \u2014 see [`docs/release/WAVE67-S1-TASK-EVENTS-SQLITE.md`](../docs/release/WAVE67-S1-TASK-EVENTS-SQLITE.md).  \\n**Wave68:** S1 task-events JSONL-off cutover \u2014 see [`docs/release/WAVE68-S1-TASK-EVENTS-JSONL-OFF.md`](../docs/release/WAVE68-S1-TASK-EVENTS-JSONL-OFF.md).  \\n**Wave69:** S1 prompts/identity SQLite dual-write \u2014 see [`docs/release/WAVE69-S1-PROMPTS-SQLITE.md`](../docs/release/WAVE69-S1-PROMPTS-SQLITE.md).  \\n**Wave70:** S1 prompts/identity markdown-off cutover \u2014 see [`docs/release/WAVE70-S1-PROMPTS-MD-OFF.md`](../docs/release/WAVE70-S1-PROMPTS-MD-OFF.md).  \\n**Wave71:** S4 I-08 / PR-37 cross-store lineage \u2014 see [`docs/release/WAVE71-S4-I08-LINEAGE.md`](../docs/release/WAVE71-S4-I08-LINEAGE.md).  \\n**Wave72:** S4 I-08 lineage deepen \u2014 see [`docs/release/WAVE72-S4-I08-LINEAGE-DEEPEN.md`](../docs/release/WAVE72-S4-I08-LINEAGE-DEEPEN.md).  \\n**Wave73:** S4 learning SQLite dual-write \u2014 see [`docs/release/WAVE73-S4-LEARNING-SQLITE.md`](../docs/release/WAVE73-S4-LEARNING-SQLITE.md).  \\n**Wave74:** S4 learning JSONL-off cutover \u2014 see [`docs/release/WAVE74-S4-LEARNING-JSONL-OFF.md`](../docs/release/WAVE74-S4-LEARNING-JSONL-OFF.md).  \\n**Wave75:** S4 protected grader deepen \u2014 see [`docs/release/WAVE75-S4-PROTECTED-GRADER.md`](../docs/release/WAVE75-S4-PROTECTED-GRADER.md).  \\n**Wave76:** S4 coding practice generator \u2014 see [`docs/release/WAVE76-S4-PRACTICE-GENERATOR.md`](../docs/release/WAVE76-S4-PRACTICE-GENERATOR.md).  \\n**Wave77:** S4 historical-repo mining \u2014 see [`docs/release/WAVE77-S4-REPO-MINING.md`](../docs/release/WAVE77-S4-REPO-MINING.md).  \\n**Wave78:** S4 I-08 unscoped wipe + offsite shred when marked \u2014 see [`docs/release/WAVE78-S4-I08-UNSCOPED-OFFSITE.md`](../docs/release/WAVE78-S4-I08-UNSCOPED-OFFSITE.md).  \\n**Wave79:** S4 packaged coding-sandbox soak \u2014 see [`docs/release/WAVE79-S4-PACKAGED-SANDBOX-SOAK.md`](../docs/release/WAVE79-S4-PACKAGED-SANDBOX-SOAK.md).  \\n**Wave80:** S4 learning-consent SQLite dual-write \u2014 see [`docs/release/WAVE80-S4-LEARNING-CONSENT-SQLITE.md`](../docs/release/WAVE80-S4-LEARNING-CONSENT-SQLITE.md).  \\n**Wave81:** S4 learning-consent JSON-off cutover \u2014 see [`docs/release/WAVE81-S4-LEARNING-CONSENT-JSON-OFF.md`](../docs/release/WAVE81-S4-LEARNING-CONSENT-JSON-OFF.md).  \\n**Wave82:** S1 memory-strength SQLite dual-write \u2014 see [`docs/release/WAVE82-S1-MEMORY-STRENGTH-SQLITE.md`](../docs/release/WAVE82-S1-MEMORY-STRENGTH-SQLITE.md).  \\n**Wave83:** S1 memory-strength JSON-off cutover \u2014 see [`docs/release/WAVE83-S1-MEMORY-STRENGTH-JSON-OFF.md`](../docs/release/WAVE83-S1-MEMORY-STRENGTH-JSON-OFF.md).  \\n**Wave84:** S2 orchestrator-schedules SQLite dual-write \u2014 see [`docs/release/WAVE84-S2-ORCHESTRATOR-SCHEDULES-SQLITE.md`](../docs/release/WAVE84-S2-ORCHESTRATOR-SCHEDULES-SQLITE.md).  \\n**Wave85:** S2 orchestrator-schedules JSON-off cutover \u2014 see [`docs/release/WAVE85-S2-ORCHESTRATOR-SCHEDULES-JSON-OFF.md`](../docs/release/WAVE85-S2-ORCHESTRATOR-SCHEDULES-JSON-OFF.md).  \\n**Wave86:** S2 schedule-offers SQLite dual-write \u2014 see [`docs/release/WAVE86-S2-SCHEDULE-OFFERS-SQLITE.md`](../docs/release/WAVE86-S2-SCHEDULE-OFFERS-SQLITE.md).  \\n**Wave87:** S2 schedule-offers JSON-off cutover \u2014 see [`docs/release/WAVE87-S2-SCHEDULE-OFFERS-JSON-OFF.md`](../docs/release/WAVE87-S2-SCHEDULE-OFFERS-JSON-OFF.md).  \\n**Wave88:** S1/S2/S4 product dual-write\u2192off flag soak \u2014 see [`docs/release/WAVE88-S1-S2-PRODUCT-FLAG-SOAK.md`](../docs/release/WAVE88-S1-S2-PRODUCT-FLAG-SOAK.md).  \\n**Wave89:** S4 attested-pilot prep \u2014 see [`docs/release/WAVE89-S4-ATTESTED-PILOT-PREP.md`](../docs/release/WAVE89-S4-ATTESTED-PILOT-PREP.md).  \\n**Wave90:** Completion audit + exact Go-blocker matrix + leap dry-run refresh \u2014 see [`docs/release/WAVE90-COMPLETION-AUDIT.md`](../docs/release/WAVE90-COMPLETION-AUDIT.md).  \\n**Wave91:** Actions gap honesty + operator product-on soak runner \u2014 see [`docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md`](../docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md).  \\n**Wave92:** Admission/gateway + docs/versioning objective gap matrix \u2014 see [`docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md`](../docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md).  \\n**Wave93:** Registry pin + verify vs tree (starters non-exhaustive; 9 learning/assistance surfaces merged; fail-closed verifier) \u2014 see [`docs/release/WAVE93-REGISTRY-PIN-VERIFY.md`](../docs/release/WAVE93-REGISTRY-PIN-VERIFY.md).  \\n**Wave94:** S0 local readiness aggregator (local proofs + forced Not Go for S0\u2013S5 / Actions / leap / labs / human attest) \u2014 see [`docs/release/WAVE94-S0-LOCAL-READINESS.md`](../docs/release/WAVE94-S0-LOCAL-READINESS.md).  \\n**Wave95:** Wire S0 local readiness into CI (`s0-local-readiness` job + Wave49 canary lock; remote success_count honesty 0) \u2014 see [`docs/release/WAVE95-S0-CI-WIRE.md`](../docs/release/WAVE95-S0-CI-WIRE.md).  \\n**Wave96:** Release-gate + full S0 re-verify + Spec \xa720.2 criteria inventory (forced Not Go) \u2014 see [`docs/release/WAVE96-RELEASE-GATE-REVERIFY.md`](../docs/release/WAVE96-RELEASE-GATE-REVERIFY.md).\\n\\n---\\n\\n## Why the Canonical JSON looks \u201cempty\u201d\\n\\nEach `tests[]` row looks like:\\n\\n```json\\n{\\n  "id": "TC-0001",\\n  "executable": false,\\n  "fixture_id": null,\\n  "last_green_commit": null,\\n  "owner": null\\n}\\n```\\n\\nThat is **by design**. The registry warning says: *\u201cAll entries are design requirements, not tests executed or passed.\u201d* Closing a TC requires fixtures and CI evidence \u2014 not an `implementation_status` flag invented for findings. Finding progress lives here and in the Implementation Progress Checklist.\\n\\nFull notes / wave rollup: [`Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md`](./Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md).\\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4627059Z _ F13CleanMachineIsolationLiveSmokeTests.test_install_relative_under_deep_isolation _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4628355Z tests\test_f13_clean_machine_isolation.py:148: in test_install_relative_under_deep_isolation
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4629176Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4629646Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4631147Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4633527Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4633942Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4635442Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4636723Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4637631Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4638596Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4639542Z _ F24ElevatedFirewallLiveHonestyTests.test_live_elevation_or_fail_closed_dry_run_script _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4640804Z tests\test_f24_elevated_firewall.py:278: in test_live_elevation_or_fail_closed_dry_run_script
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4641804Z     self.assertEqual(armed.returncode, 0, armed.stdout + armed.stderr)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4642504Z E   AssertionError: 1 != 0 : Ok.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4642957Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4643246Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4643758Z E   A specified IP address or address keyword is not valid.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4644313Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4644699Z E   Usage: add rule name=<string>
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4645139Z E         dir=in|out
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4645629Z E         action=allow|block|bypass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4646129Z E         [program=<program path>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4646662Z E         [service=<service short name>|any]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4647204Z E         [description=<string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4647688Z E         [enable=yes|no (default=yes)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4648335Z E         [profile=public|private|domain|any[,...]]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4649133Z E         [localip=any|<IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4649961Z E         [remoteip=any|localsubnet|dns|dhcp|wins|defaultgateway|
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4650708Z E            <IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4651630Z E         [localport=0-65535|<port range>[,...]|RPC|RPC-EPMap|IPHTTPS|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4652557Z E         [remoteport=0-65535|<port range>[,...]|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4653562Z E         [protocol=0-255|icmpv4|icmpv6|icmpv4:type,code|icmpv6:type,code|
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4654279Z E            tcp|udp|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4654832Z E         [interfacetype=wireless|lan|ras|any]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4655444Z E         [rmtcomputergrp=<SDDL string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4655975Z E         [rmtusrgrp=<SDDL string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4656559Z E         [edge=yes|deferapp|deferuser|no (default=no)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4657440Z E         [security=authenticate|authenc|authdynenc|authnoencap|notrequired 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4658154Z E            (default=notrequired)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4658559Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4658878Z E   Remarks:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4659186Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4659744Z E         - Add a new inbound or outbound rule to the firewall policy.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4660501Z E         - Rule name should be unique and cannot be "all".
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4661295Z E         - If a remote computer or user group is specified, security must be
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4662104Z E           authenticate, authenc, authdynenc, or authnoencap.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4662918Z E         - Setting security to authdynenc allows systems to dynamically
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4663722Z E           negotiate the use of encryption for traffic that matches
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4664627Z E           a given Windows Defender Firewall rule. Encryption is negotiated based on
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4665543Z E           existing connection security rule properties. This option
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4666336Z E           enables the ability of a machine to accept the first TCP
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4667173Z E           or UDP packet of an inbound IPsec connection as long as
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4667867Z E           it is secured, but not encrypted, using IPsec.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4668716Z E           Once the first packet is processed, the server will
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4669453Z E           re-negotiate the connection and upgrade it so that
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4670163Z E           all subsequent communications are fully encrypted.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4671070Z E         - If action=bypass, the remote computer group must be specified when dir=in.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4671915Z E         - If service=any, the rule applies only to services.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4672533Z E         - ICMP type or code can be "any".
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4673156Z E         - Edge can only be specified for inbound rules.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4673834Z E         - AuthEnc and authnoencap cannot be used together.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4674496Z E         - Authdynenc is valid only when dir=in.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4675313Z E         - When authnoencap is set, the security=authenticate option becomes an
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4676015Z E           optional parameter.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4676414Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4676708Z E   Examples:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4677043Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4677623Z E         Add an inbound rule with no encapsulation security for browser.exe:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4678496Z E         netsh advfirewall firewall add rule name="allow browser"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4679262Z E         dir=in program="c:\programfiles\browser\browser.exe"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4679901Z E         security=authnoencap action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4680349Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4680742Z E         Add an outbound rule for port 80:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4681393Z E         netsh advfirewall firewall add rule name="allow80"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4682072Z E         protocol=TCP dir=out localport=80 action=block
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4682567Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4683076Z E         Add an inbound rule requiring security and encryption
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4683691Z E         for TCP port 80 traffic:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4684213Z E         netsh advfirewall firewall add rule
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4684861Z E         name="Require Encryption for Inbound TCP/80"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4685537Z E         protocol=TCP dir=in localport=80 security=authdynenc
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4689474Z E         action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4689873Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4690411Z E         Add an inbound rule for browser.exe and require security
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4691209Z E         netsh advfirewall firewall add rule name="allow browser"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4692021Z E         dir=in program="c:\program files\browser\browser.exe"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4692681Z E         security=authenticate action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4693129Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4693629Z E         Add an authenticated firewall bypass rule for group
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4694333Z E         acmedomain\scanners identified by a SDDL string:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4695073Z E         netsh advfirewall firewall add rule name="allow scanners"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4695835Z E         dir=in rmtcomputergrp=<SDDL string> action=bypass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4696421Z E         security=authenticate
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4696802Z E   
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4697351Z E         Add an outbound allow rule for local ports 5000-5010 for udp-
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4698329Z E         Add rule name="Allow port range" dir=out protocol=udp localport=5000-5010 action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4699631Z E   D:\a\prometheus\prometheus\scripts\arm-f24-elevated-firewall.ps1 : netsh loopback allow failed exit=1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4700840Z E   At D:\a\prometheus\prometheus\scripts\arm-f24-elevated-firewall.ps1:257 char:3
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4701610Z E   +   Write-Error $result.detail
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4702082Z E   +   ~~~~~~~~~~~~~~~~~~~~~~~~~~
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4702806Z E       + CategoryInfo          : NotSpecified: (:) [Write-Error], WriteErrorException
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4704184Z E       + FullyQualifiedErrorId : Microsoft.PowerShell.Commands.WriteErrorException,arm-f24-elevated-firewall.ps1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4705785Z _ F24OsProcessSandboxUnitTests.test_require_os_network_fail_closed_without_exe _
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4706923Z tests\test_f24_os_process_sandbox.py:106: in test_require_os_network_fail_closed_without_exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4707816Z     self.assertIn("REQUIRE_OS_NETWORK", str(ctx.exception))
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4716373Z E   AssertionError: 'REQUIRE_OS_NETWORK' not found in 'F24 elevated firewall required but unarmed: browser executable path is unknown'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4717842Z ____ F24OsSandboxPlaywrightWireTests.test_launch_records_os_sandbox_state _____
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4718932Z tests\test_f24_os_process_sandbox.py:181: in test_launch_records_os_sandbox_state
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4719681Z     pw = sync_playwright().start()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4720127Z          ^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4721585Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:98: in start
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4722900Z     return self.__enter__()
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4723286Z            ^^^^^^^^^^^^^^^^
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4724689Z C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\playwright\sync_api\_context_manager.py:46: in __enter__
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4725959Z     raise Error(
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4726842Z E   playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4727801Z E   Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4728454Z ============================== warnings summary ===============================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4729523Z tests/test_f08_f09_surface_turns.py::SurfaceTurnServerCommitTests::test_help_turn_commits_pair
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4732069Z   C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\yaml\scanner.py:286: RuntimeWarning: coroutine 'SendMessageServerCommitRouteTests.test_cancelled_send_still_commits_user_and_stopped_assistant.<locals>.go' was never awaited
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4734344Z     for level in list(self.possible_simple_keys):
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4735330Z   Enable tracemalloc to get traceback where the object was allocated.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4736454Z   See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4737188Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4737811Z tests/test_f08_f09_surface_turns.py::SurfaceTurnServerCommitTests::test_help_turn_commits_pair
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4740487Z   C:\Users\runneradmin\AppData\Local\pypoetry\Cache\virtualenvs\prometheus-backend-KEQ-Xzuq-py3.12\Lib\site-packages\yaml\scanner.py:286: RuntimeWarning: coroutine 'SendMessageServerCommitRouteTests.test_scheduled_early_return_commits_pair_and_uses_admission.<locals>.go' was never awaited
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4742662Z     for level in list(self.possible_simple_keys):
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4743402Z   Enable tracemalloc to get traceback where the object was allocated.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4744501Z   See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4745224Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4745690Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4746553Z =========================== short test summary info ===========================
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4747637Z SKIPPED [1] tests\test_browser_use.py:3102: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4748877Z SKIPPED [1] tests\test_browser_use.py:1571: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4750117Z SKIPPED [1] tests\test_browser_use.py:3737: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4751578Z SKIPPED [1] tests\test_browser_use.py:3228: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4752946Z SKIPPED [1] tests\test_browser_use.py:1707: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4754461Z SKIPPED [1] tests\test_browser_use.py:2430: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4755825Z SKIPPED [1] tests\test_browser_use.py:1418: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4757210Z SKIPPED [1] tests\test_browser_use.py:4297: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4758534Z SKIPPED [1] tests\test_browser_use.py:4167: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4759745Z SKIPPED [1] tests\test_browser_use.py:4056: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4760958Z SKIPPED [1] tests\test_browser_use.py:3259: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4762243Z SKIPPED [1] tests\test_browser_use.py:1864: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4763555Z SKIPPED [1] tests\test_browser_use.py:4244: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4764846Z SKIPPED [1] tests\test_browser_use.py:1292: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4766147Z SKIPPED [1] tests\test_browser_use.py:2495: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4767415Z SKIPPED [1] tests\test_browser_use.py:1235: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4768544Z SKIPPED [1] tests\test_browser_use.py:3649: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4769715Z SKIPPED [1] tests\test_browser_use.py:3509: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4770887Z SKIPPED [1] tests\test_browser_use.py:3535: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4772076Z SKIPPED [1] tests\test_browser_use.py:2416: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4773259Z SKIPPED [1] tests\test_browser_use.py:2391: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4774391Z SKIPPED [1] tests\test_browser_use.py:4115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4775683Z SKIPPED [1] tests\test_browser_use.py:3379: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4776837Z SKIPPED [1] tests\test_browser_use.py:4216: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4777993Z SKIPPED [1] tests\test_browser_use.py:4009: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4779175Z SKIPPED [1] tests\test_browser_use.py:4140: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4780355Z SKIPPED [1] tests\test_browser_use.py:2015: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4781604Z SKIPPED [1] tests\test_browser_use.py:3973: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4782824Z SKIPPED [1] tests\test_browser_use.py:2190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4784021Z SKIPPED [1] tests\test_browser_use.py:2165: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4785224Z SKIPPED [1] tests\test_browser_use.py:2339: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4786419Z SKIPPED [1] tests\test_browser_use.py:2090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4787623Z SKIPPED [1] tests\test_browser_use.py:2115: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4788824Z SKIPPED [1] tests\test_browser_use.py:2215: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4790022Z SKIPPED [1] tests\test_browser_use.py:2039: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4791212Z SKIPPED [1] tests\test_browser_use.py:2760: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4792530Z SKIPPED [1] tests\test_browser_use.py:2611: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4793729Z SKIPPED [1] tests\test_browser_use.py:2789: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4794930Z SKIPPED [1] tests\test_browser_use.py:2853: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4796097Z SKIPPED [1] tests\test_browser_use.py:3052: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4797261Z SKIPPED [1] tests\test_browser_use.py:1934: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4798468Z SKIPPED [1] tests\test_browser_use.py:2691: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4799697Z SKIPPED [1] tests\test_browser_use.py:2636: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4800859Z SKIPPED [1] tests\test_browser_use.py:2365: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4802057Z SKIPPED [1] tests\test_browser_use.py:2264: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4803228Z SKIPPED [1] tests\test_browser_use.py:2289: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4804377Z SKIPPED [1] tests\test_browser_use.py:2314: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4805525Z SKIPPED [1] tests\test_browser_use.py:2239: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4806666Z SKIPPED [1] tests\test_browser_use.py:2141: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4807840Z SKIPPED [1] tests\test_browser_use.py:2064: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4808995Z SKIPPED [1] tests\test_browser_use.py:3624: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4810172Z SKIPPED [1] tests\test_browser_use.py:1512: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4811355Z SKIPPED [1] tests\test_browser_use.py:1454: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4812673Z SKIPPED [1] tests\test_browser_use.py:1483: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4813797Z SKIPPED [1] tests\test_browser_use.py:1542: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4814925Z SKIPPED [1] tests\test_browser_use.py:2588: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4816046Z SKIPPED [1] tests\test_browser_use.py:1614: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4817206Z SKIPPED [1] tests\test_browser_use.py:1910: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4818375Z SKIPPED [1] tests\test_browser_use.py:3359: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4819566Z SKIPPED [1] tests\test_browser_use.py:1652: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4820741Z SKIPPED [1] tests\test_browser_use.py:3145: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4821932Z SKIPPED [1] tests\test_browser_use.py:3190: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4823113Z SKIPPED [1] tests\test_browser_use.py:4193: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4824484Z SKIPPED [1] tests\test_browser_use.py:4033: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4825745Z SKIPPED [1] tests\test_browser_use.py:3709: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4827017Z SKIPPED [1] tests\test_browser_use.py:3723: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4828269Z SKIPPED [1] tests\test_browser_use.py:3429: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4829675Z SKIPPED [1] tests\test_browser_use.py:3452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4830906Z SKIPPED [1] tests\test_browser_use.py:3484: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4832102Z SKIPPED [1] tests\test_browser_use.py:3903: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4833300Z SKIPPED [1] tests\test_browser_use.py:2998: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4834542Z SKIPPED [1] tests\test_browser_use.py:2917: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4835791Z SKIPPED [1] tests\test_browser_use.py:2964: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4837022Z SKIPPED [1] tests\test_browser_use.py:1592: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4838290Z SKIPPED [1] tests\test_browser_use.py:3407: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4839523Z SKIPPED [1] tests\test_browser_use.py:3815: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4840745Z SKIPPED [1] tests\test_browser_use.py:3857: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4841890Z SKIPPED [1] tests\test_browser_use.py:3772: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4844732Z SKIPPED [1] tests\test_browser_use.py:1745: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4845920Z SKIPPED [1] tests\test_browser_use.py:1791: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4847015Z SKIPPED [1] tests\test_browser_use.py:1677: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4848126Z SKIPPED [1] tests\test_browser_use.py:1990: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4849279Z SKIPPED [1] tests\test_browser_use.py:3336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4850446Z SKIPPED [1] tests\test_browser_use.py:1959: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4851781Z SKIPPED [1] tests\test_browser_use.py:1336: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4852911Z SKIPPED [1] tests\test_browser_use.py:3288: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4854080Z SKIPPED [1] tests\test_browser_use.py:3311: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4855226Z SKIPPED [1] tests\test_browser_use.py:4090: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4856340Z SKIPPED [1] tests\test_browser_use.py:3675: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4857541Z SKIPPED [1] tests\test_browser_use.py:3077: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4858660Z SKIPPED [1] tests\test_browser_use.py:1384: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4859780Z SKIPPED [1] tests\test_browser_use.py:3576: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4860918Z SKIPPED [1] tests\test_browser_use.py:1837: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4862023Z SKIPPED [1] tests\test_browser_use.py:2545: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4863116Z SKIPPED [1] tests\test_browser_use.py:2452: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4864274Z SKIPPED [1] tests\test_browser_use.py:4333: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4865501Z SKIPPED [1] tests\test_browser_use.py:4661: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4866758Z SKIPPED [1] tests\test_browser_use.py:4730: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4868151Z SKIPPED [1] tests\test_browser_use.py:4544: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4869396Z SKIPPED [1] tests\test_browser_use.py:4488: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4870630Z SKIPPED [1] tests\test_browser_use.py:4594: Set PROMETHEUS_BROWSER_E2E=1 to run Playwright Edge upload gates
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4875822Z SKIPPED [1] tests\test_browser_use.py:5553: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4884220Z SKIPPED [1] tests\test_browser_use.py:5734: Could not open a browser for real http(s) pages. Packaged installs look for Chromium at D:\a\prometheus\prometheus\user_data\browsers\chromium or beside the install under browsers/chromium (see playwright_pin.json), or set PROMETHEUS_BROWSER_EXECUTABLE. On Windows, system Edge is also tried unless REQUIRE_PIN is set. The offline sandbox:// practice site does not need Playwright. F24 elevated firewall required but unarmed: executable missing | BrowserType.launch: Executable doesn't exist at C:\Users\runneradmin\AppData\Local\ms-playwright\chromium_headless_shell-1255\chrome-headless-shell-win64\chrome-headless-shell.exe
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4888470Z SKIPPED [1] tests\test_coding_harness.py:739: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4889369Z SKIPPED [1] tests\test_coding_harness.py:660: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4890269Z SKIPPED [1] tests\test_coding_harness.py:365: D:\rl-envs is not on this machine
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4892446Z ERROR tests/test_f13_clean_lab_without_edge.py::F13CleanLabWithoutEdgeLiveSmokeTests::test_install_relative_require_pin_under_edge_path_isolation - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4894259Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4896221Z ERROR tests/test_f13_installer_chromium_ship.py::F13InstallerChromiumLiveSmokeTests::test_install_relative_require_pin_launches_without_playwright_cache - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4897968Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4899826Z ERROR tests/test_f13_pin_path_chromium_smoke.py::F13PinPathChromiumSmokeTests::test_file_scheme_still_refused_under_f24_even_with_chromium - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4901486Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4903389Z ERROR tests/test_f13_pin_path_chromium_smoke.py::F13PinPathChromiumSmokeTests::test_require_pin_launches_bundled_chromium_and_opens_data_url - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4905037Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4906788Z ERROR tests/test_f24_forbidden_scheme_harness.py::F24ForbiddenSchemeLiveTests::test_goto_file_refuses_before_navigation - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4908327Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4910097Z ERROR tests/test_f24_forbidden_scheme_harness.py::F24ForbiddenSchemeLiveTests::test_open_fixture_loads_gate_without_file_scheme - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4911779Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4913478Z ERROR tests/test_f24_live_net_matrix.py::F24LiveNetMatrixLiveTests::test_live_iframe_fetch_img_ws_zero_loopback_dials - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4915001Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4916801Z ERROR tests/test_f24_live_net_matrix.py::F24LiveNetMatrixLiveTests::test_live_metadata_and_lan_literals_abort_with_requestfailed - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4918388Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4920045Z ERROR tests/test_f24_live_net_matrix.py::F24LiveNetMatrixLiveTests::test_live_redirect_to_loopback_zero_dials - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4921511Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4923169Z ERROR tests/test_f24_live_net_matrix.py::F24LiveNetMatrixLiveTests::test_live_service_workers_blocked_on_context - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4924643Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4925787Z FAILED tests/test_closeout.py::CloseoutTests::test_workspace_change_parks_on_the_current_chat - AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4927418Z FAILED tests/test_closeout.py::CloseoutTests::test_workspace_daemon_uses_the_open_chat_when_no_run_is_active - AssertionError: [] is not true
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4931049Z FAILED tests/test_desktop_followup.py::GuiPolicyTests::test_armed_does_not_deny_screen - AssertionError: 'Screen control is on' not found in "GUI POLICY: Settings \u2192 Screen control is Off. You cannot see or click the user's screen this session. If they ask to click, play a site, or control the GUI, tell them to set Screen control on in Settings, then retry. Do not invent clicks, moves, or pretend you are driving the desktop."
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4935002Z FAILED tests/test_f08_f09_admission_commit.py::SendMessageServerCommitRouteTests::test_cancelled_send_still_commits_user_and_stopped_assistant - RuntimeError: asyncio.run() cannot be called from a running event loop
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.4937758Z FAILED tests/test_f08_f09_admission_commit.py::SendMessageServerCommitRouteTests::test_scheduled_early_return_commits_pair_and_uses_admission - RuntimeError: asyncio.run() cannot be called from a running event loop
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8233295Z FAILED tests/test_f13_clean_lab_without_edge.py::F13CleanLabWithoutEdgeEvidenceTests::test_checklist_and_overlay_mention_wave38 - AssertionError: 'Wave38' not found in '# Prometheus V5 \u2014 Canonical Registry progress overlay (0.2.0)\\n\\n**Open this file (or the Implementation Progress Checklist) for ticks.**  \\nDo **not** expect ticks inside `Prometheus_V5_Canonical_Test_Registry.json`.\\n\\n| File | Role |\\n| --- | --- |\\n| `Prometheus_V5_Canonical_Test_Registry.json` | **Immutable Spec** \u2014 490 design **requirements** (`TC-0001`\u2026`TC-0490`). Fields are scenario/oracle/fixture stubs only. **No** `status` / `pass` / `tick` / `verified` fields. Spec: a catalog row is not coverage until an executable fixture + oracle + owner + last-green commit exist. |\\n| **This overlay** | Honest **launch-slice** progress for F01\u2013F30, PR-04/05, G0, S0\u2013S5. Mirror of the checklist. |\\n| `Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md` | **Authoritative** progress tracker (same ticks; longer notes + wave rollup). |\\n\\n**As of:** 2026-11-20 (Wave97 leap committed `3a9c590` / **0.2.0** + push; Actions Not Go pending green+deliberate-red; Wave96 inventory retained; F13/F24 still Partial) \xb7 **Leap:** **Yes** \xb7 **S0\u2013S5 all Not Go** \xb7 Actions remote now **#1**\\n\\n### Tick legend\\n\\n| Mark | Meaning |\\n| --- | --- |\\n| `[x]` | **Done (tree)** \u2014 fix/foundations on dirty main. **Not** release Go. |\\n| `[~]` | **Partial** \u2014 core landed; listed residual remains. |\\n| `[ ]` | Open / Not Go / unproven (incl. Actions, clean-lab, leap). |\\n\\n### Counts (launch-slice board)\\n\\n| Bucket | Count | Mark |\\n| --- | --- | --- |\\n| Findings Done (tree) | **28** / 30 | `[x]` F01\u2013F12, F14\u2013F23, F25\u2013F30 |\\n| Findings Partial | **2** / 30 | `[~]` F13, F24 |\\n| Findings open | **0** / 30 | \u2014 |\\n| P0 packages Done (tree) | **2** / 2 | `[x]` PR-04, PR-05 |\\n| Version / docs Done (tree) | **2** | `[x]` version strings; S0\u2013S5 evidence docs |\\n| G0 | **Partial / Not Go** | `[~]` local/synthetic NSIS + `/ready` Done (tree); Wave49 packaging inventory + local Actions canary; clean-lab / Actions still open |\\n| S0\u2013S5 gates | **0 Go / 6 Not Go** | `[ ]` all Not Go (do not tick) |\\n| G2\u2013G6 | **Not Go** | `[ ]` |\\n\\nMachine-readable twin: [`Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json`](./Prometheus_V5_0.2.0_Canonical_Registry_Progress_Overlay.json).\\n\\n---\\n\\n## Findings F01\u2013F30\\n\\n| Tick | ID | Status | One-line |\\n| --- | --- | --- | --- |\\n| [x] | F01 | Done (tree) | Harness stub quarantine |\\n| [x] | F02 | Done (tree) | Track `backend/harness/` |\\n| [x] | F03 | Done (tree) | Shell risk classifier |\\n| [x] | F04 | Done (tree) | Ask/Architect host_exec gates |\\n| [x] | F05 | Done (tree) | Autonomy tiers truthful |\\n| [x] | F06 | Done (tree) | Unattended ceiling at effect site |\\n| [x] | F07 | Done (tree) | Social/schedule publish grants |\\n| [x] | F08 | Done (tree) | Admission parity (flags default off) |\\n| [x] | F09 | Done (tree) | Server-owned chat commit/seq |\\n| [x] | F10 | Done (tree) | Durable task machine foundations |\\n| [x] | F11 | Done (tree) | SWE critic hold-by-default |\\n| [x] | F12 | Done (tree) | Browser grader independence |\\n| [~] | F13 | Partial | Wave48: **Authenticode test-signed Done** (`Get-AuthenticodeSignature` Valid; production EV/OV out-of-band). Residual = true clean-machine VM (Hyper-V/Sandbox/Docker/WSL unavailable) / native x64 builder (Wave46 hard-stop kept) |\\n| [x] | F14 | Done (tree) | Desktop verify \u2260 screenshot hash |\\n| [x] | F15 | Done (tree) | Memory tombstones |\\n| [x] | F16 | Done (tree) | Wave50 encrypted traces/checkpoints + retention; Wave51 non-Windows app vault (`vault-hmac-sha256`, key outside `data_root`) |\\n| [x] | F17 | Done (tree) | Dreaming cloud consent default off |\\n| [x] | F18 | Done (tree) | Effort vs spend honesty |\\n| [x] | F19 | Done (tree) | Local GGUF / signed manifest |\\n| [x] | F20 | Done (tree) | Local CI + Wave49 `break_canary` + Wave95 `s0-local-readiness` job; Wave96 release-gate re-green; **Actions unproven** |\\n| [x] | F21 | Done (tree) | Fail-closed graders (local) |\\n| [x] | F22 | Done (tree) | Per-task mode/model pin |\\n| [x] | F23 | Done (tree) | Custom-agent / peer grants honesty |\\n| [~] | F24 | Partial | Wave48: dial-prove + DevAdmin path + Landlock/Seatbelt prove tools Done (tree); residual = live elevated arm+prove (UAC blocked) / Landlock Linux (WSL VHDX missing) + Seatbelt macOS (not Darwin) |\\n| [x] | F25 | Done (tree) | Settings YAML schema repair |\\n| [x] | F26 | Done (tree) | Unified trigger registry / MISFIRE |\\n| [x] | F27 | Done (tree) | Artifact roundtrip foundations |\\n| [x] | F28 | Done (tree) | Sidecar handshake + local NSIS `/ready` 200; clean-lab/signed open |\\n| [x] | F29 | Done (tree) | Voice \u2192 typed gateway handoff |\\n| [x] | F30 | Done (tree) | `/improve` protected eval + human promote |\\n\\n## Related P0 packages\\n\\n| Tick | ID | Status |\\n| --- | --- | --- |\\n| [x] | PR-04 | Done (tree) \u2192 F28; clean-lab/signed residual |\\n| [x] | PR-05 | Done (tree) product-on; **S0/G1 Not Go** |\\n\\n## Release / gate row (do **not** mark Go)\\n\\n| Tick | Gate | Status |\\n| --- | --- | --- |\\n| [x] | Version strings `0.2.0` in tree | Done (tree) \u2014 **not** leap-committed / tagged |\\n| [x] | Docs / S0\u2013S5 evidence files | Done (tree) \u2014 does **not** claim vertical Go |\\n| [~] | G0 Baseline reproducibility | **Not Go** (Partial) \u2014 Wave49 inventory/canary deepen; clean-lab / Actions residual |\\n| [ ] | S0 Safe baseline | **Not Go** \u2014 leap (#1) + Actions (#2; Wave95/96: `ci.yml` + aggregator Done tree+staged; Wave96 `local_ok` \u2260 Go; remote still Not Go / success_count=0); Wave50\u201351 F16 encrypt/vault \u2260 S0 Go |\\n| [ ] | G1 Authorization | **Not Go** |\\n| [ ] | S1 Shared task runtime | **Not Go** \u2014 Wave52\u201370 + Wave82/83 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions open |\\n| [ ] | S2 Reliable always-on | **Not Go** \u2014 Wave53 + Wave84\u201387 dual-write/off + Wave88 soak foundations + Wave91 operator soak runner Done (tree); flags default **off**; shipping product-on decision open; leap/Actions + live Google open |\\n| [ ] | S3 Cross-modal verified | **Not Go** |\\n| [ ] | S4 Learning coding MVP | **Not Go** \u2014 Wave71 I-08 foundations + Wave72 deepen + Wave73 learning SQLite dual-write + Wave74 learning JSONL-off + Wave75 protected grader + Wave76 practice generator + Wave77 historical-repo mining + Wave78 I-08 unscoped/offsite-when-marked + Wave79 packaged coding-sandbox soak + Wave80 learning-consent SQLite dual-write + Wave81 learning-consent JSON-off + Wave89 attested-pilot prep Done (tree); human-attested pilot open |\\n| [ ] | S5 Broaden responsibly | **Not Go** |\\n| [ ] | G2\u2013G6 | **Not Go** |\\n\\n**Explicitly not ticked as done:** leap commit; GitHub Actions green/`ci.yml` remote canary; production EV/OV Authenticode; clean-lab VM installer E2E; live elevated firewall prove; Landlock Linux / Seatbelt macOS; shipping product-defaults-on; S0\u2013S5 Go. (Wave48 local **test-signed** Authenticode is Done; not production. Wave49 local Actions pack + `break_canary` wiring is Done; Wave95 `s0-local-readiness` job Done tree+staged \u2014 remote canary still open / success_count=0. Wave91 operator soak runner Done tree \u2260 shipping product-on.)\\n\\n**Wave43:** Honest stop-line \u2014 see [`docs/release/WAVE43-F13-F24-STOP-LINE.md`](../docs/release/WAVE43-F13-F24-STOP-LINE.md).  \\n**Wave44:** No closable in-repo P0; \xa720.2/\xa723 Not Go matrix \u2014 see [`docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md`](../docs/release/WAVE44-S0-S5-NOT-GO-MATRIX.md).  \\n**Wave45:** Leap dry-run ready \u2014 see [`docs/release/WAVE45-LEAP-DRY-RUN.md`](../docs/release/WAVE45-LEAP-DRY-RUN.md). Leap READY still awaits **\u201cyes, commit the leap\u201d**.  \\n**Wave46:** F13 x64 hard-stop + local release-gate suite \u2014 see [`docs/release/WAVE46-F13-X64-HARD-STOP.md`](../docs/release/WAVE46-F13-X64-HARD-STOP.md).  \\n**Wave47:** F13/F24 Partials deepened \u2014 see [`docs/release/WAVE47-F13-F24-PARTIALS.md`](../docs/release/WAVE47-F13-F24-PARTIALS.md).  \\n**Wave48:** F13/F24 close-what-can \u2014 see [`docs/release/WAVE48-F13-F24-PARTIALS.md`](../docs/release/WAVE48-F13-F24-PARTIALS.md).  \\n**Wave49:** G6/F20 Actions local canary + S0 packaging inventory \u2014 see [`docs/release/WAVE49-G6-ACTIONS-LOCAL-CANARY.md`](../docs/release/WAVE49-G6-ACTIONS-LOCAL-CANARY.md).  \\n**Wave50:** F16 encrypted traces/checkpoints + retention \u2014 see [`docs/release/WAVE50-F16-ENCRYPTED-TRACES.md`](../docs/release/WAVE50-F16-ENCRYPTED-TRACES.md).  \\n**Wave51:** F16 non-Windows encrypted app vault \u2014 see [`docs/release/WAVE51-F16-NONWINDOWS-VAULT.md`](../docs/release/WAVE51-F16-NONWINDOWS-VAULT.md).  \\n**Wave52:** S1 JSON-off task-store cutover \u2014 see [`docs/release/WAVE52-S1-JSON-OFF-CUTOVER.md`](../docs/release/WAVE52-S1-JSON-OFF-CUTOVER.md).  \\n**Wave53:** S2 effect-ledger JSONL-off cutover \u2014 see [`docs/release/WAVE53-S2-EFFECT-LEDGER-JSONL-OFF.md`](../docs/release/WAVE53-S2-EFFECT-LEDGER-JSONL-OFF.md).  \\n**Wave54:** S1 conversation-outbox / chat JSONL-off \u2014 see [`docs/release/WAVE54-S1-CONVERSATION-OUTBOX-CHAT-JSONL-OFF.md`](../docs/release/WAVE54-S1-CONVERSATION-OUTBOX-CHAT-JSONL-OFF.md).  \\n**Wave55:** S1 approvals JSON-off \u2014 see [`docs/release/WAVE55-S1-APPROVALS-JSON-OFF.md`](../docs/release/WAVE55-S1-APPROVALS-JSON-OFF.md).  \\n**Wave56:** S1 list_chats SQLite-only enumeration \u2014 see [`docs/release/WAVE56-S1-LIST-CHATS-SQLITE.md`](../docs/release/WAVE56-S1-LIST-CHATS-SQLITE.md).  \\n**Wave57:** S1 delete_chat / chat_exists SQLite-only CRUD \u2014 see [`docs/release/WAVE57-S1-DELETE-CHAT-SQLITE.md`](../docs/release/WAVE57-S1-DELETE-CHAT-SQLITE.md).  \\n**Wave58:** S1 rename_chat / create_new_chat SQLite meta \u2014 see [`docs/release/WAVE58-S1-RENAME-CREATE-CHAT-SQLITE.md`](../docs/release/WAVE58-S1-RENAME-CREATE-CHAT-SQLITE.md).  \\n**Wave59:** S1 memory-items SQLite dual-write \u2014 see [`docs/release/WAVE59-S1-MEMORY-ITEMS-SQLITE.md`](../docs/release/WAVE59-S1-MEMORY-ITEMS-SQLITE.md).  \\n**Wave60:** S1 memory-items JSONL-off cutover \u2014 see [`docs/release/WAVE60-S1-MEMORY-ITEMS-JSONL-OFF.md`](../docs/release/WAVE60-S1-MEMORY-ITEMS-JSONL-OFF.md).  \\n**Wave61:** S1 bookmarks SQLite dual-write \u2014 see [`docs/release/WAVE61-S1-BOOKMARKS-SQLITE.md`](../docs/release/WAVE61-S1-BOOKMARKS-SQLITE.md).  \\n**Wave62:** S1 bookmarks JSON-off cutover \u2014 see [`docs/release/WAVE62-S1-BOOKMARKS-JSON-OFF.md`](../docs/release/WAVE62-S1-BOOKMARKS-JSON-OFF.md).  \\n**Wave63:** S1 agent-state SQLite dual-write \u2014 see [`docs/release/WAVE63-S1-AGENT-STATE-SQLITE.md`](../docs/release/WAVE63-S1-AGENT-STATE-SQLITE.md).  \\n**Wave64:** S1 agent-state JSON-off cutover \u2014 see [`docs/release/WAVE64-S1-AGENT-STATE-JSON-OFF.md`](../docs/release/WAVE64-S1-AGENT-STATE-JSON-OFF.md).  \\n**Wave65:** S1 task-snapshots SQLite dual-write \u2014 see [`docs/release/WAVE65-S1-TASK-SNAPSHOTS-SQLITE.md`](../docs/release/WAVE65-S1-TASK-SNAPSHOTS-SQLITE.md).  \\n**Wave66:** S1 task-snapshots JSON-off cutover \u2014 see [`docs/release/WAVE66-S1-TASK-SNAPSHOTS-JSON-OFF.md`](../docs/release/WAVE66-S1-TASK-SNAPSHOTS-JSON-OFF.md).  \\n**Wave67:** S1 task-events SQLite dual-write \u2014 see [`docs/release/WAVE67-S1-TASK-EVENTS-SQLITE.md`](../docs/release/WAVE67-S1-TASK-EVENTS-SQLITE.md).  \\n**Wave68:** S1 task-events JSONL-off cutover \u2014 see [`docs/release/WAVE68-S1-TASK-EVENTS-JSONL-OFF.md`](../docs/release/WAVE68-S1-TASK-EVENTS-JSONL-OFF.md).  \\n**Wave69:** S1 prompts/identity SQLite dual-write \u2014 see [`docs/release/WAVE69-S1-PROMPTS-SQLITE.md`](../docs/release/WAVE69-S1-PROMPTS-SQLITE.md).  \\n**Wave70:** S1 prompts/identity markdown-off cutover \u2014 see [`docs/release/WAVE70-S1-PROMPTS-MD-OFF.md`](../docs/release/WAVE70-S1-PROMPTS-MD-OFF.md).  \\n**Wave71:** S4 I-08 / PR-37 cross-store lineage \u2014 see [`docs/release/WAVE71-S4-I08-LINEAGE.md`](../docs/release/WAVE71-S4-I08-LINEAGE.md).  \\n**Wave72:** S4 I-08 lineage deepen \u2014 see [`docs/release/WAVE72-S4-I08-LINEAGE-DEEPEN.md`](../docs/release/WAVE72-S4-I08-LINEAGE-DEEPEN.md).  \\n**Wave73:** S4 learning SQLite dual-write \u2014 see [`docs/release/WAVE73-S4-LEARNING-SQLITE.md`](../docs/release/WAVE73-S4-LEARNING-SQLITE.md).  \\n**Wave74:** S4 learning JSONL-off cutover \u2014 see [`docs/release/WAVE74-S4-LEARNING-JSONL-OFF.md`](../docs/release/WAVE74-S4-LEARNING-JSONL-OFF.md).  \\n**Wave75:** S4 protected grader deepen \u2014 see [`docs/release/WAVE75-S4-PROTECTED-GRADER.md`](../docs/release/WAVE75-S4-PROTECTED-GRADER.md).  \\n**Wave76:** S4 coding practice generator \u2014 see [`docs/release/WAVE76-S4-PRACTICE-GENERATOR.md`](../docs/release/WAVE76-S4-PRACTICE-GENERATOR.md).  \\n**Wave77:** S4 historical-repo mining \u2014 see [`docs/release/WAVE77-S4-REPO-MINING.md`](../docs/release/WAVE77-S4-REPO-MINING.md).  \\n**Wave78:** S4 I-08 unscoped wipe + offsite shred when marked \u2014 see [`docs/release/WAVE78-S4-I08-UNSCOPED-OFFSITE.md`](../docs/release/WAVE78-S4-I08-UNSCOPED-OFFSITE.md).  \\n**Wave79:** S4 packaged coding-sandbox soak \u2014 see [`docs/release/WAVE79-S4-PACKAGED-SANDBOX-SOAK.md`](../docs/release/WAVE79-S4-PACKAGED-SANDBOX-SOAK.md).  \\n**Wave80:** S4 learning-consent SQLite dual-write \u2014 see [`docs/release/WAVE80-S4-LEARNING-CONSENT-SQLITE.md`](../docs/release/WAVE80-S4-LEARNING-CONSENT-SQLITE.md).  \\n**Wave81:** S4 learning-consent JSON-off cutover \u2014 see [`docs/release/WAVE81-S4-LEARNING-CONSENT-JSON-OFF.md`](../docs/release/WAVE81-S4-LEARNING-CONSENT-JSON-OFF.md).  \\n**Wave82:** S1 memory-strength SQLite dual-write \u2014 see [`docs/release/WAVE82-S1-MEMORY-STRENGTH-SQLITE.md`](../docs/release/WAVE82-S1-MEMORY-STRENGTH-SQLITE.md).  \\n**Wave83:** S1 memory-strength JSON-off cutover \u2014 see [`docs/release/WAVE83-S1-MEMORY-STRENGTH-JSON-OFF.md`](../docs/release/WAVE83-S1-MEMORY-STRENGTH-JSON-OFF.md).  \\n**Wave84:** S2 orchestrator-schedules SQLite dual-write \u2014 see [`docs/release/WAVE84-S2-ORCHESTRATOR-SCHEDULES-SQLITE.md`](../docs/release/WAVE84-S2-ORCHESTRATOR-SCHEDULES-SQLITE.md).  \\n**Wave85:** S2 orchestrator-schedules JSON-off cutover \u2014 see [`docs/release/WAVE85-S2-ORCHESTRATOR-SCHEDULES-JSON-OFF.md`](../docs/release/WAVE85-S2-ORCHESTRATOR-SCHEDULES-JSON-OFF.md).  \\n**Wave86:** S2 schedule-offers SQLite dual-write \u2014 see [`docs/release/WAVE86-S2-SCHEDULE-OFFERS-SQLITE.md`](../docs/release/WAVE86-S2-SCHEDULE-OFFERS-SQLITE.md).  \\n**Wave87:** S2 schedule-offers JSON-off cutover \u2014 see [`docs/release/WAVE87-S2-SCHEDULE-OFFERS-JSON-OFF.md`](../docs/release/WAVE87-S2-SCHEDULE-OFFERS-JSON-OFF.md).  \\n**Wave88:** S1/S2/S4 product dual-write\u2192off flag soak \u2014 see [`docs/release/WAVE88-S1-S2-PRODUCT-FLAG-SOAK.md`](../docs/release/WAVE88-S1-S2-PRODUCT-FLAG-SOAK.md).  \\n**Wave89:** S4 attested-pilot prep \u2014 see [`docs/release/WAVE89-S4-ATTESTED-PILOT-PREP.md`](../docs/release/WAVE89-S4-ATTESTED-PILOT-PREP.md).  \\n**Wave90:** Completion audit + exact Go-blocker matrix + leap dry-run refresh \u2014 see [`docs/release/WAVE90-COMPLETION-AUDIT.md`](../docs/release/WAVE90-COMPLETION-AUDIT.md).  \\n**Wave91:** Actions gap honesty + operator product-on soak runner \u2014 see [`docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md`](../docs/release/WAVE91-OPERATOR-PRODUCT-ON-SOAK.md).  \\n**Wave92:** Admission/gateway + docs/versioning objective gap matrix \u2014 see [`docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md`](../docs/release/WAVE92-ADMISSION-GATEWAY-DOCS-GAP.md).  \\n**Wave93:** Registry pin + verify vs tree (starters non-exhaustive; 9 learning/assistance surfaces merged; fail-closed verifier) \u2014 see [`docs/release/WAVE93-REGISTRY-PIN-VERIFY.md`](../docs/release/WAVE93-REGISTRY-PIN-VERIFY.md).  \\n**Wave94:** S0 local readiness aggregator (local proofs + forced Not Go for S0\u2013S5 / Actions / leap / labs / human attest) \u2014 see [`docs/release/WAVE94-S0-LOCAL-READINESS.md`](../docs/release/WAVE94-S0-LOCAL-READINESS.md).  \\n**Wave95:** Wire S0 local readiness into CI (`s0-local-readiness` job + Wave49 canary lock; remote success_count honesty 0) \u2014 see [`docs/release/WAVE95-S0-CI-WIRE.md`](../docs/release/WAVE95-S0-CI-WIRE.md).  \\n**Wave96:** Release-gate + full S0 re-verify + Spec \xa720.2 criteria inventory (forced Not Go) \u2014 see [`docs/release/WAVE96-RELEASE-GATE-REVERIFY.md`](../docs/release/WAVE96-RELEASE-GATE-REVERIFY.md).\\n\\n---\\n\\n## Why the Canonical JSON looks \u201cempty\u201d\\n\\nEach `tests[]` row looks like:\\n\\n```json\\n{\\n  "id": "TC-0001",\\n  "executable": false,\\n  "fixture_id": null,\\n  "last_green_commit": null,\\n  "owner": null\\n}\\n```\\n\\nThat is **by design**. The registry warning says: *\u201cAll entries are design requirements, not tests executed or passed.\u201d* Closing a TC requires fixtures and CI evidence \u2014 not an `implementation_status` flag invented for findings. Finding progress lives here and in the Implementation Progress Checklist.\\n\\nFull notes / wave rollup: [`Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md`](./Prometheus_V5_0.2.0_Implementation_Progress_Checklist.md).\\n'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8337317Z FAILED tests/test_f13_clean_machine_isolation.py::F13CleanMachineIsolationLiveSmokeTests::test_install_relative_under_deep_isolation - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8339988Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8341565Z FAILED tests/test_f24_elevated_firewall.py::F24ElevatedFirewallLiveHonestyTests::test_live_elevation_or_fail_closed_dry_run_script - AssertionError: 1 != 0 : Ok.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8342754Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8342871Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8343280Z A specified IP address or address keyword is not valid.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8343747Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8344001Z Usage: add rule name=<string>
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8344445Z       dir=in|out
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8344866Z       action=allow|block|bypass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8345346Z       [program=<program path>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8345843Z       [service=<service short name>|any]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8346345Z       [description=<string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8346819Z       [enable=yes|no (default=yes)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8347364Z       [profile=public|private|domain|any[,...]]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8348103Z       [localip=any|<IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8348929Z       [remoteip=any|localsubnet|dns|dhcp|wins|defaultgateway|
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8349690Z          <IPv4 address>|<IPv6 address>|<subnet>|<range>|<list>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8350570Z       [localport=0-65535|<port range>[,...]|RPC|RPC-EPMap|IPHTTPS|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8351460Z       [remoteport=0-65535|<port range>[,...]|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8352240Z       [protocol=0-255|icmpv4|icmpv6|icmpv4:type,code|icmpv6:type,code|
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8352954Z          tcp|udp|any (default=any)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8353648Z       [interfacetype=wireless|lan|ras|any]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8354224Z       [rmtcomputergrp=<SDDL string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8354747Z       [rmtusrgrp=<SDDL string>]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8355307Z       [edge=yes|deferapp|deferuser|no (default=no)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8356075Z       [security=authenticate|authenc|authdynenc|authnoencap|notrequired 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8356799Z          (default=notrequired)]
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8357160Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8357367Z Remarks:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8357620Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8358015Z       - Add a new inbound or outbound rule to the firewall policy.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8358992Z       - Rule name should be unique and cannot be "all".
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8359782Z       - If a remote computer or user group is specified, security must be
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8360584Z         authenticate, authenc, authdynenc, or authnoencap.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8361356Z       - Setting security to authdynenc allows systems to dynamically
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8362151Z         negotiate the use of encryption for traffic that matches
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8363015Z         a given Windows Defender Firewall rule. Encryption is negotiated based on
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8363907Z         existing connection security rule properties. This option
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8364689Z         enables the ability of a machine to accept the first TCP
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8365423Z         or UDP packet of an inbound IPsec connection as long as
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8366122Z         it is secured, but not encrypted, using IPsec.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8366801Z         Once the first packet is processed, the server will
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8367539Z         re-negotiate the connection and upgrade it so that
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8368238Z         all subsequent communications are fully encrypted.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8369064Z       - If action=bypass, the remote computer group must be specified when dir=in.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8369878Z       - If service=any, the rule applies only to services.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8370497Z       - ICMP type or code can be "any".
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8371095Z       - Edge can only be specified for inbound rules.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8371751Z       - AuthEnc and authnoencap cannot be used together.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8372379Z       - Authdynenc is valid only when dir=in.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8373124Z       - When authnoencap is set, the security=authenticate option becomes an
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8374011Z         optional parameter.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8374331Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8374545Z Examples:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8374793Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8375225Z       Add an inbound rule with no encapsulation security for browser.exe:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8376020Z       netsh advfirewall firewall add rule name="allow browser"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8376753Z       dir=in program="c:\programfiles\browser\browser.exe"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8377375Z       security=authnoencap action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8377754Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8378016Z       Add an outbound rule for port 80:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8378629Z       netsh advfirewall firewall add rule name="allow80"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8379323Z       protocol=TCP dir=out localport=80 action=block
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8379747Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8380089Z       Add an inbound rule requiring security and encryption
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8380706Z       for TCP port 80 traffic:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8381222Z       netsh advfirewall firewall add rule
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8381817Z       name="Require Encryption for Inbound TCP/80"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8382495Z       protocol=TCP dir=in localport=80 security=authdynenc
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8383072Z       action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8383342Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8383708Z       Add an inbound rule for browser.exe and require security
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8384441Z       netsh advfirewall firewall add rule name="allow browser"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8385171Z       dir=in program="c:\program files\browser\browser.exe"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8385828Z       security=authenticate action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8386202Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8386546Z       Add an authenticated firewall bypass rule for group
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8387222Z       acmedomain\scanners identified by a SDDL string:
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8387913Z       netsh advfirewall firewall add rule name="allow scanners"
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8388641Z       dir=in rmtcomputergrp=<SDDL string> action=bypass
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8389216Z       security=authenticate
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8389526Z 
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8390173Z       Add an outbound allow rule for local ports 5000-5010 for udp-
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8391328Z       Add rule name="Allow port range" dir=out protocol=udp localport=5000-5010 action=allow
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8392624Z D:\a\prometheus\prometheus\scripts\arm-f24-elevated-firewall.ps1 : netsh loopback allow failed exit=1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8393836Z At D:\a\prometheus\prometheus\scripts\arm-f24-elevated-firewall.ps1:257 char:3
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8394625Z +   Write-Error $result.detail
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8395117Z +   ~~~~~~~~~~~~~~~~~~~~~~~~~~
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8395792Z     + CategoryInfo          : NotSpecified: (:) [Write-Error], WriteErrorException
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8397040Z     + FullyQualifiedErrorId : Microsoft.PowerShell.Commands.WriteErrorException,arm-f24-elevated-firewall.ps1
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8399625Z FAILED tests/test_f24_os_process_sandbox.py::F24OsProcessSandboxUnitTests::test_require_os_network_fail_closed_without_exe - AssertionError: 'REQUIRE_OS_NETWORK' not found in 'F24 elevated firewall required but unarmed: browser executable path is unknown'
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8402771Z FAILED tests/test_f24_os_process_sandbox.py::F24OsSandboxPlaywrightWireTests::test_launch_records_os_sandbox_state - playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8404427Z Please use the Async API instead.
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8405157Z !!!!!!!!!!!!!!!!!!!!!!!!! stopping after 20 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:49.8406080Z 10 failed, 818 passed, 106 skipped, 2 warnings, 10 errors in 270.84s (0:04:30)
+Backend unit (pytest)	Pytest (fail closed)	2026-11-21T17:23:50.6685804Z ##[error]Process completed with exit code 1.

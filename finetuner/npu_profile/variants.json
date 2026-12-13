@@ -1,0 +1,32 @@
+[
+  {
+    "label": "static",
+    "load_s": 22.24992650002241,
+    "providers": [
+      "QNNExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "placement": {
+      "QNNExecutionProvider": {
+        "events": 146,
+        "ops": {
+          "QNNExecutionProvider_6760115157080091886_73": 2,
+          "QNNExecutionProvider_6760115157080091886_74": 2,
+          "QNNExecutionProvider_6760115157080091886_75": 2,
+          "QNNExecutionProvider_6760115157080091886_76": 2,
+          "QNNExecutionProvider_6760115157080091886_77": 2,
+          "QNNExecutionProvider_6760115157080091886_78": 2,
+          "QNNExecutionProvider_6760115157080091886_79": 2,
+          "QNNExecutionProvider_6760115157080091886_80": 2
+        }
+      },
+      "CPUExecutionProvider": {
+        "events": 144,
+        "ops": {
+          "SkipSimplifiedLayerNormalization": 96,
+          "GroupQueryAttention": 48
+        }
+      }
+    }
+  }
+]

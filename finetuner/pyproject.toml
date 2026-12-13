@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finetuner"
+version = "0.2.0"
+description = "Inferna — local LLM post-training, distillation, evaluation, deployment, and inference optimization"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6",
+    "qtawesome>=1.4",
+    "psutil",
+    "nvidia-ml-py",
+    "transformers>=5.0,<6",
+    "trl>=1.7,<2",
+    "peft",
+    "bitsandbytes",
+    "datasets",
+    "accelerate",
+    "lighteval",
+    "emoji",
+    "nltk",
+    "huggingface_hub",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+analysis = ["scikit-learn>=1.5", "umap-learn>=0.5.7"]
+openvino = ["optimum[openvino]>=1.24"]
+onnx = ["optimum[onnxruntime]>=1.24"]
+wsp = [
+    "weightspace[hf,openai,anthropic]>=0.3",
+]
+dev = [
+    "pyinstaller>=6.0",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[project.scripts]
+finetuner = "finetuner.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["finetuner*"]
+
+[tool.setuptools.package-data]
+"*" = ["../assets/*"]
+"finetuner.recommend" = ["*.json"]

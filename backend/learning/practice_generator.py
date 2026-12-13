@@ -409,6 +409,26 @@ class PracticeGenerator:
             "Do not hardcode grader gold tokens. Alternate correct solutions are accepted."
         )
         family = source.item_family or f"practice:{source.skill_id}"
+        held_out = source.held_out_family or f"assess:{source.skill_id}:{source.item_version}"
+        from ontology.competency import verify_assessment_disjointness
+
+        disjoint = verify_assessment_disjointness(
+            practice_families=[family],
+            held_out_family=held_out,
+        )
+        if not disjoint.allowed:
+            return GenerationResult(
+                ok=False,
+                blocked=True,
+                code=disjoint.code,
+                item=None,
+                fixture=None,
+                report=None,
+                sanitize=sanitize_blob,
+                errors=[disjoint.reason],
+                source_kind=source.source_kind,
+            )
+
         fixture = ProtectedFixture(
             skill_id=source.skill_id,
             prompt_surface=prompt,
@@ -416,8 +436,7 @@ class PracticeGenerator:
             mutations=source.mutations,
             gold_tokens=source.gold_tokens,
             item_family=family,
-            held_out_family=source.held_out_family
-            or f"assess:{source.skill_id}:{source.item_version}",
+            held_out_family=held_out,
             item_version=source.item_version,
         )
 
@@ -433,6 +452,20 @@ class PracticeGenerator:
             sanitized=True,
         )
         ok = bool(item.validated and report.ok)
+        if ok:
+            try:
+                from ontology.provenance import record_learning_provenance
+
+                record_learning_provenance(
+                    kind="practice",
+                    record_id=item.item_id,
+                    owner_id=owner_id,
+                    scope_id=scope_id,
+                    consent_id=consent.consent_id if consent else "",
+                    root=self.store.root.parent,
+                )
+            except Exception:
+                pass
         return GenerationResult(
             ok=ok,
             blocked=not ok,

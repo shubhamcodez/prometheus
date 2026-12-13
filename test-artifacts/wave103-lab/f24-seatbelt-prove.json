@@ -1,0 +1,7 @@
+{
+    "attempted":  true,
+    "is_darwin":  false,
+    "seatbelt_macos_done":  false,
+    "detail":  "host is Windows (not Darwin); seatbelt_prove.sh cannot run here",
+    "script_exists":  true
+}

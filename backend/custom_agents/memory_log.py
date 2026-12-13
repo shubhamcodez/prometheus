@@ -145,7 +145,19 @@ def update_standing_memory(
     rendered = _render(open_items, done)
     if rendered == (agent.get("memory") or ""):
         return agent
-    return set_memory(agent_id, rendered)
+    saved = set_memory(agent_id, rendered)
+    try:
+        from ontology.memory_graph import sync_custom_agent_commitments
+
+        sync_custom_agent_commitments(
+            agent_id,
+            str(agent.get("name") or agent_id),
+            open_items,
+            done,
+        )
+    except Exception:
+        pass
+    return saved
 
 
 def update_for_chat(chat_id: str, user_message: str, assistant_reply: str = "") -> None:

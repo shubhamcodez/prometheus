@@ -214,6 +214,24 @@ def assert_allowed(kind: str) -> Optional[str]:
     return evaluate_kind(kind)
 
 
+def evaluate_action(
+    action_id: str,
+    *,
+    idempotency_key: str = "",
+    enforce_ledger: bool = False,
+) -> Optional[str]:
+    """Evaluate a fine-grained ontology ActionSpec; return error string if denied, else None."""
+    from ontology.actions import authorize_action
+
+    decision = authorize_action(
+        action_id,
+        source="execution_policy.evaluate_action",
+        idempotency_key=idempotency_key,
+        enforce_ledger=enforce_ledger,
+    )
+    return None if decision.allowed else (decision.reason or "Not authorized.")
+
+
 def deny_if_blocked_legacy(kind: str) -> Optional[dict[str, Any]]:
     """Pre-gateway blocked payload (parity path when the feature flag is off)."""
     err = evaluate_kind(kind)

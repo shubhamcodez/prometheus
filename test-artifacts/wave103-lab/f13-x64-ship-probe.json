@@ -1,0 +1,82 @@
+{
+    "wave":  103,
+    "finding":  "F13",
+    "kind":  "x64_and_ship_path_probe",
+    "host_arch":  "ARM64",
+    "rustc_host":  "aarch64-pc-windows-msvc",
+    "x64_target_installed":  true,
+    "available_ram_gb":  8.036,
+    "wave46_oom_approx_free_gb":  5.5,
+    "wave48_skip_free_gb":  6.15,
+    "clearly_much_greater":  false,
+    "full_x64_build_attempted":  false,
+    "detail":  "Available ~8.0 GB is above Wave48 skip (~6.15) but not clearly \u003e\u003e Wave46 WoA OOM class (~5.5 GB during Analysis). Full build-windows.ps1 -Arch x64 not re-attempted (Wave46 hard-stop kept).",
+    "staged_chromium_exists":  true,
+    "staged_chromium_pe":  "AMD64",
+    "stage_script":  true,
+    "build_windows":  true,
+    "releases":  [
+                     {
+                         "name":  "Prometheus_0.1.6_arm64-setup-admin.exe",
+                         "bytes":  118315696,
+                         "mtime":  "2026-11-11T11:31:27.5362439-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.1.6_arm64-setup-admin.exe.sig",
+                         "bytes":  424,
+                         "mtime":  "2026-11-11T11:31:28.7772045-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.1.6_arm64-setup.exe",
+                         "bytes":  118313866,
+                         "mtime":  "2026-11-11T11:30:31.7581378-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.1.6_arm64-setup.exe.sig",
+                         "bytes":  424,
+                         "mtime":  "2026-11-11T11:30:33.0025088-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.2.0_arm64-setup-admin.exe",
+                         "bytes":  315519049,
+                         "mtime":  "2026-11-20T09:09:00.4340399-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.2.0_arm64-setup-admin.exe.sig",
+                         "bytes":  424,
+                         "mtime":  "2026-11-20T09:09:03.1120556-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.2.0_arm64-setup.exe",
+                         "bytes":  315694421,
+                         "mtime":  "2026-11-20T09:02:19.5084853-08:00"
+                     },
+                     {
+                         "name":  "Prometheus_0.2.0_arm64-setup.exe.sig",
+                         "bytes":  424,
+                         "mtime":  "2026-11-20T09:02:22.6223023-08:00"
+                     }
+                 ],
+    "x64_setup_present":  false,
+    "stale_x64_sidecar":  {
+                              "path":  null,
+                              "size":  114734479,
+                              "exists":  true,
+                              "mtime":  "2026-10-21T16:28:26.7171020-07:00",
+                              "product_version":  null,
+                              "file_version":  null
+                          },
+    "tiny_x64_rustc_exit":  0,
+    "tiny_x64_pe":  "0x8664",
+    "tiny_x64_run":  "wave103-x64-ok",
+    "tiny_x64_ok":  true,
+    "clean_lab_installer_e2e":  {
+                                    "wsl2_healthy":  false,
+                                    "ran":  false,
+                                    "windows_sandbox":  false,
+                                    "docker":  false,
+                                    "attempted":  true,
+                                    "detail":  "No Hyper-V Get-VM / WindowsSandbox.exe / Docker / healthy WSL2 — cannot run true clean-lab installer E2E on this host",
+                                    "hyperv":  false
+                                }
+}

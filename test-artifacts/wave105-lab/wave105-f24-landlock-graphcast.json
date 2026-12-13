@@ -1,0 +1,11 @@
+{
+    "wave":  105,
+    "finding":  "F24",
+    "kind":  "landlock_linux_prove_graphcast",
+    "distro":  "graphcast",
+    "uname":  "Linux DESKTOP-HEKMMK5 5.15.167.4-microsoft-standard-WSL2 #1 SMP Tue Nov 5 00:19:58 UTC 2024 aarch64 aarch64 aarch64 GNU/Linux",
+    "bash_version_line":  "GNU bash, version 5.2.21(1)-release (aarch64-unknown-linux-gnu)",
+    "compile_out":  "CC_EXIT=0\r\n-rwxrwxrwx 1 root root 70712 Dec  1 17:37 landlock_prove_wave105",
+    "prove_out":  "{\"ok\":false,\"landlock_linux_done\":false,\"abi\":\"v1\",\"allow_dir\":\"/tmp/prometheus-landlock-allow-wave105\",\"deny_path\":\"/etc/passwd\",\"allow_before\":0,\"deny_before\":0,\"allow_after\":0,\"deny_after\":0,\"proved\":false}\r\nPROVE_EXIT=7",
+    "note":  "Ubuntu default WSL still missing ext4.vhdx; graphcast distro is newly healthy on this host"
+}

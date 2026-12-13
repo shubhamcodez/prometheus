@@ -79,6 +79,9 @@ class AssessmentService:
         assistance: str = "none",
         held_out_family: str,
         practice_families: Optional[list[str]] = None,
+        practice_cases: Optional[list[Any]] = None,
+        assessment_cases: Optional[list[Any]] = None,
+        practice_oracle: str = "",
         item_difficulty: Optional[float] = None,
         evidence_refs: Optional[list[str]] = None,
         attempts: int = 1,
@@ -92,8 +95,19 @@ class AssessmentService:
         errors: list[str] = []
         validity: Validity = "valid"
 
-        # Held-out leakage: assessment family must not match recent practice families.
+        # Held-out leakage: assessment family + oracle cases must be disjoint from practice (I-07).
         disjoint = held_out_disjoint(families, held_out_family)
+        if disjoint.allowed:
+            from ontology.competency import verify_assessment_disjointness
+
+            disjoint = verify_assessment_disjointness(
+                practice_families=families,
+                held_out_family=held_out_family,
+                practice_cases=practice_cases or (),
+                assessment_cases=assessment_cases or (),
+                practice_oracle=practice_oracle,
+                assessment_oracle=oracle,
+            )
         if not disjoint.allowed:
             errors.append(disjoint.reason or "assessment family overlaps practice — leakage")
             validity = "invalid"
@@ -158,17 +172,40 @@ class AssessmentService:
             )
         else:
             # Formative only — record without mastery claim.
-            self.store.append_progress(
-                {
-                    "owner_id": owner_id,
-                    "skill_id": skill_id,
-                    "assessment_id": result.assessment_id,
-                    "passed": bool(passed),
-                    "kind": "formative_only",
-                    "scored_at": result.scored_at,
-                    "reason": result.mastery_block_reason or "not_mastery_eligible",
-                }
+                self.store.append_progress(
+                    {
+                        "owner_id": owner_id,
+                        "skill_id": skill_id,
+                        "assessment_id": result.assessment_id,
+                        "passed": bool(passed),
+                        "kind": "formative_only",
+                        "scored_at": result.scored_at,
+                        "reason": result.mastery_block_reason or "not_mastery_eligible",
+                    }
+                )
+        try:
+            from ontology.provenance import learning_uri, record_learning_provenance
+
+            assess_uri = learning_uri("assessment", owner_id, result.assessment_id)
+            record_learning_provenance(
+                kind="assessment",
+                record_id=result.assessment_id,
+                owner_id=owner_id,
+                scope_id=scope_id,
+                consent_id=result.consent_id,
+                root=self.store.root.parent,
             )
+            record_learning_provenance(
+                kind="progress",
+                record_id=f"prog_{result.assessment_id}",
+                owner_id=owner_id,
+                scope_id=scope_id,
+                consent_id=result.consent_id,
+                parent_uri=assess_uri,
+                root=self.store.root.parent,
+            )
+        except Exception:
+            pass
         return result
 
 

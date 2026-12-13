@@ -1,0 +1,103 @@
+{
+  "runs": 1,
+  "security": [
+    {
+      "ok": false,
+      "returncode": 1,
+      "seconds": 20.8115,
+      "tail": "eSystemWrite',\\n  resource: '\\\\\\\\\\\\\\\\?\\\\\\\\C:\\\\\\\\Users\\\\\\\\RUNNER~1\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\prometheus-sandbox-3xb90odv\\\\\\\\a\\\\\\\\b\\\\\\\\c'\\n}\\n\\nNode.js v22.23.5\\n\", 'returncode': 1, 'language': 'javascript', 'runtime': 'Node', 'network': False, 'containment': 'job', 'error': \"node:fs:1370\\n  const result = binding.mkdir(\\n                         ^\\n\\nError: Access to this API has been restricted. Use --allow-fs-write to manage permissions.\\n    at Object.mkdirSync (node:fs:1370:26)\\n    at Object.<anonymous> (C:\\\\Users\\\\runneradmin\\\\AppData\\\\Local\\\\Temp\\\\prometheus-sandbox-3xb90odv\\\\main.js:34:6)\\n    at Module._compile (node:internal/modules/cjs/loader:1781:14)\\n    at Object..js (node:internal/modules/cjs/loader:1913:10)\\n    at Module.load (node:internal/modules/cjs/loader:1505:32)\\n    at Function._load (node:internal/modules/cjs/loader:1309:12)\\n    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)\\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\\n    at node:internal/main/run_main_module:36:49 {\\n  code: 'ERR_ACCESS_DENIED',\\n  permission: 'FileSystemWrite',\\n  resource: '\\\\\\\\\\\\\\\\?\\\\\\\\C:\\\\\\\\Users\\\\\\\\RUNNER~1\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Temp\\\\\\\\prometheus-sandbox-3xb90odv\\\\\\\\a\\\\\\\\b\\\\\\\\c'\\n}\\n\\nNode.js v22.23.5\"}\n\n----------------------------------------------------------------------\nRan 67 tests in 20.247s\n\nFAILED (failures=4)\nsys:1: ResourceWarning: unclosed file <_io.TextIOWrapper name='nul' mode='w' encoding='utf-8'>\n"
+    }
+  ],
+  "passed": false,
+  "median_seconds": 20.8115,
+  "spread_seconds": 0.0,
+  "optional": [
+    {
+      "module": "agents.hardware",
+      "status": "skipped",
+      "symbol": "inference_budget",
+      "reason": "Probe failed. One CPU sequence, 2048-token cap, no GPU offload. hardware probe is pending"
+    },
+    {
+      "module": "memory.task_brief",
+      "status": "passed",
+      "symbol": "build_task_brief",
+      "chars": 180,
+      "kept_goal": true,
+      "leaked_secret": false
+    },
+    {
+      "module": "agents.router",
+      "status": "passed",
+      "symbol": "local_slot_available",
+      "slots": 1,
+      "plan_cap": 10,
+      "shaped": 10,
+      "local_waves": [
+        1,
+        1
+      ]
+    }
+  ],
+  "coding": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "seconds": 4.6987,
+    "verified": true,
+    "verification": "tests_passed",
+    "critic_passed": null,
+    "loop_tests_passed": true,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "file_changed": true,
+    "claim_verified": false,
+    "claim_verification": "unverified_claim",
+    "claim_file_changed": false,
+    "recovery_verified": true,
+    "recovery_verification": "tests_passed",
+    "recovery_unittest_passed": true,
+    "recovery_file_fixed": true,
+    "recovery_model_turns": 3,
+    "stall_verified": false,
+    "stall_verification": "tests_failed",
+    "stall_still_wrong": true,
+    "stall_model_turns": 3
+  },
+  "coding_pair": {
+    "module": "benchmarks.harness_goal.coding_case",
+    "status": "passed",
+    "symbol": "run_swe_loop",
+    "case": "pair_limit",
+    "seconds": 3.2502,
+    "verified": true,
+    "verification": "tests_passed",
+    "phase": "finished",
+    "critic_passed": false,
+    "unittest_passed": true,
+    "bug_failed": true,
+    "both_files_fixed": true,
+    "recovery_model_turns": 3,
+    "recovery_critic_calls": 0,
+    "policy_only_verified": false,
+    "policy_only_verification": "tests_failed",
+    "policy_only_phase": "failed",
+    "policy_only_unittest_failed": true,
+    "policy_only_gate_unchanged": true,
+    "gate_only_verified": false,
+    "gate_only_verification": "tests_failed",
+    "gate_only_phase": "failed",
+    "gate_only_unittest_failed": true,
+    "gate_only_policy_unchanged": true,
+    "policy_stall_model_turns": 3,
+    "gate_stall_model_turns": 3
+  },
+  "live_model": {
+    "status": "not_invoked",
+    "keys_present": false,
+    "reason": "This harness does not call a model API, with or without a key.",
+    "offline_command": "python -m benchmarks.runner --suite gold",
+    "fixtures": "benchmarks/fixtures (do not edit fixtures/*/tests)",
+    "success_rule": "A task counts only when every FAIL_TO_PASS and PASS_TO_PASS check passes. One run is not a score; repeat and report the median."
+  }
+}

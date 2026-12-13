@@ -206,7 +206,25 @@ def apply_supervisor_gates(
         if mode_name == "ask" and coding_mode:
             # QA-49: Ask answers code questions about the linked folder read-only.
             allowed.add("coding")
-        kept = [item for item in agents if _plan_step_tool(item) in allowed]
+        kept = []
+        for item in agents:
+            if _plan_step_tool(item) in allowed:
+                kept.append(item)
+                continue
+            explicit_aid = str(item.get("action_id") or "").strip()
+            if explicit_aid:
+                try:
+                    from ontology.actions import authorize_action, is_read_effect
+
+                    with_mode = mode_name
+                    from unittest.mock import patch as _mode_patch
+
+                    with _mode_patch("agents.execution_policy.mode_label", return_value=with_mode):
+                        dec = authorize_action(explicit_aid, source="apply_supervisor_gates")
+                    if dec.allowed and is_read_effect(dec.effect_class):
+                        kept.append(item)
+                except Exception:
+                    pass
         if mode_name == "ask" and agents and not kept and (coding_mode or _workspace_linked()):
             # The plan wanted a writer (swe, shell, skill). In Ask that becomes a
             # read-only coding pass, so it doesn't stop after "Let me start ...".
@@ -328,7 +346,7 @@ def execution_waves(plan: list, *, provider: str = "") -> list[list[int]]:
         files = files_in_text(goal)
         alone = tool in _SERIAL_TOOLS or (local and slots <= 1)
         overlap = bool(files) and any(files & prev for prev in bucket_files)
-        depends = idx > 0 and _depends_on_earlier(goal)
+        depends = idx > 0 and (_depends_on_earlier(goal) or bool(item.get("depends_on")))
         undeclared_write = tool == "coding" and not files and any(
             str((plan[j].get("tool") or plan[j].get("agent") or "")).strip().lower() == "coding"
             for j in bucket

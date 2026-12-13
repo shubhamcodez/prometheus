@@ -1556,6 +1556,35 @@ def _load_on_best_accelerator(entry: dict[str, Any], path: str, kind: str) -> No
         _RUNTIME["accelerator_label"] = row["label"]
 
 
+def _store_installed_gguf(entry: dict[str, Any], path: str) -> None:
+    idx = _read_index()
+    installed = idx.setdefault("installed", {})
+    installed[entry["id"]] = {
+        "id": entry["id"],
+        "path": path,
+        "kind": "gguf",
+        "repo_id": entry["repo_id"],
+        "downloaded_at": time.time(),
+        "sha256": "",
+    }
+    _write_index(idx)
+
+
+def _resolve_load_files(entry: dict[str, Any], rec: dict[str, Any]) -> tuple[str, str]:
+    """Catalog models run from a GGUF. A safetensors snapshot is not a torch install."""
+    path = str(rec.get("path") or "")
+    kind = str(rec.get("kind") or "gguf")
+    if kind in ("gguf", "geniex") or entry.get("engine") == "geniex":
+        return path, kind
+    if entry.get("repo_id"):
+        path = _download_gguf(entry)
+        _store_installed_gguf(entry, path)
+        return path, "gguf"
+    raise RuntimeError(
+        "These files are a Hugging Face snapshot. Prometheus runs a GGUF file for this model."
+    )
+
+
 def load_model(model_id: str) -> dict[str, Any]:
     entry = catalog_entry(model_id)
     if not entry:
@@ -1563,8 +1592,7 @@ def load_model(model_id: str) -> dict[str, Any]:
     rec = installed_record(model_id)
     if not rec or not Path(rec.get("path") or "").exists():
         raise FileNotFoundError(f"{entry['name']} is not downloaded yet.")
-    path = rec["path"]
-    kind = rec.get("kind") or "gguf"
+    path, kind = _resolve_load_files(entry, rec)
     if kind == "gguf":
         from agents.model_manifest import FormatMismatchError, reject_wrong_format_for_catalog
 
@@ -1593,12 +1621,11 @@ def load_model(model_id: str) -> dict[str, Any]:
     try:
         if kind in ("gguf", "geniex") or entry.get("engine") == "geniex":
             _load_on_best_accelerator(entry, path, kind)
+        elif not transformers_available():
+            raise RuntimeError(
+                "These files are a Hugging Face snapshot. Prometheus runs a GGUF file for this model."
+            )
         else:
-            if not transformers_available():
-                raise RuntimeError(
-                    "Weights are on disk, but transformers/torch is not installed. "
-                    "Run: pip install transformers torch"
-                )
             import torch
             from transformers import AutoModelForCausalLM, AutoTokenizer
 

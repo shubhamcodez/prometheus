@@ -48,6 +48,23 @@ class ChooseDownloadKindTests(unittest.TestCase):
         ):
             self.assertEqual(_choose_download_kind(entry), "transformers")
 
+    def test_catalog_snapshot_resolves_to_the_gguf(self):
+        from agents.local_models import CATALOG, _resolve_load_files
+
+        entry = next(e for e in CATALOG if e["id"] == "phi35-mini-q4")
+        rec = {
+            "path": r"C:\models\transformers\phi35-mini-q4",
+            "kind": "transformers",
+        }
+        with patch("agents.local_models._download_gguf", return_value=r"C:\models\phi.gguf") as download, patch(
+            "agents.local_models._store_installed_gguf"
+        ) as store:
+            path, kind = _resolve_load_files(entry, rec)
+        download.assert_called_once_with(entry)
+        store.assert_called_once_with(entry, r"C:\models\phi.gguf")
+        self.assertEqual(path, r"C:\models\phi.gguf")
+        self.assertEqual(kind, "gguf")
+
 
 class FormatValidatorTests(unittest.TestCase):
     def test_gguf_accepted_safetensors_rejected(self):

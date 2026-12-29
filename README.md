@@ -7,9 +7,7 @@ It lets you select which models to use, and finetune the model with your own dat
 Our Mission: 
 1. Super Intelligence is going to change the world as much as electricity, internet and fire did. Current approach to AI, prevents the benefits to society by limiting it to select few people, organizations and countries. If every person in the world has access to the smartest & most capable models, there'd be more discoveries in science, math and everything else. 
 
-2. There's issues with AI companies stealing data, privacy, security and increasing cost through the old get addicted and get them hooked on subscriptions business model.   
-
-3. Safety is an important thing. Everyone should have access to AI but we need to ensure the models are safe and can't be exploited by people with bad intentions. 
+2. Safety is an important thing. Everyone should have access to AI but we need to ensure the models are safe and can't be exploited by people with bad intentions. 
 
 Core objectives of the project: 
 1. A complete open source AI stack - Model, Training/Finetuning, Agent harness. 
